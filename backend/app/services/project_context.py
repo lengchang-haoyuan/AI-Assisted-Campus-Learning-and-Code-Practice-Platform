@@ -31,7 +31,10 @@ from app.core.exceptions import (
     PermissionDeniedError,
     ResourceNotFoundError,
 )
-from app.models.enums import WorkflowNodeStatus, WorkflowStatus
+from app.models.enums import WorkflowNodeStatus, WorkflowStatus, WorkflowRunStatus, AIRequestStatus
+from app.workflow.planning import PLANNING_MODE, PLANNING_NODE_TYPES, planning_updates
+from app.workflow.schemas import WORKFLOW_NODE_RESULT_SCHEMAS
+from app.schemas.project_context import PlanningAdoptRequest
 from app.models.project import Project
 from app.models.workflow import WorkflowNode
 from app.repositories.project_context import (
@@ -179,6 +182,67 @@ class ProjectContextService:
             values=values,
             is_stale=node.status == WorkflowNodeStatus.STALE,
         )
+
+    def adopt_planning(self, workflow_id: int, run_id: int, owner_id: int,
+                       data: PlanningAdoptRequest) -> ProjectContextMutationData:
+        initial = self._repository.get_run(workflow_id, run_id)
+        if initial is None:
+            raise ResourceNotFoundError("规划运行不存在")
+        project = self._get_owned_project(initial.workflow.project_id, owner_id, for_update=True)
+        run = self._repository.get_run(workflow_id, run_id, for_update=True)
+        graph = next((item for item in project.workflows if item.id == workflow_id), None)
+        if run is None or graph is None:
+            raise ResourceNotFoundError("规划运行不存在")
+        snapshot = run.context_snapshot or {}
+        planning = snapshot.get("planning", {})
+        context = self._load_context(project)
+        if planning.get("mode") != PLANNING_MODE or run.status != WorkflowRunStatus.COMPLETED:
+            raise ConflictError("仅完整成功的新规划运行可以采纳；旧运行仅供回顾")
+        if planning.get("adopted"):
+            raise ConflictError("本次规划已采纳，请刷新项目资料")
+        if (self._stale_fields(project, context) or snapshot.get("version") != context.version
+                or data.expected_context_version != context.version
+                or planning.get("workflow_version") != graph.version
+                or data.expected_workflow_version != graph.version):
+            raise ConflictError("项目资料或节点图已变化，请重新生成规划")
+        selections = {item.request_id: item.fields for item in data.selections}
+        if len(selections) != len(data.selections):
+            raise InputError("同一请求不能重复选择")
+        requests = {item.id: item for item in run.ai_requests}
+        if not selections.keys() <= requests.keys():
+            raise InputError("所选请求不属于本次运行")
+        changed_fields: set[str] = set()
+        # 按原执行顺序合并；候选值只从服务端已保存结果读取。
+        for request_id in sorted(selections):
+            request = requests[request_id]
+            meta = request.request_metadata or {}
+            node = self._find_project_node(project, workflow_id, meta.get("node_id"))
+            if (request.status != AIRequestStatus.COMPLETED or request.result is None
+                    or request.request_type not in PLANNING_NODE_TYPES
+                    or node.node_type != request.request_type or node.node_key != meta.get("node_key")):
+                raise ConflictError("候选来源与节点不一致")
+            try:
+                parsed = WORKFLOW_NODE_RESULT_SCHEMAS[request.request_type].model_validate(
+                    request.result.structured_result)
+                values = planning_updates(parsed)
+                fields = selections[request_id]
+                if len(set(fields)) != len(fields) or not set(fields) <= values.keys():
+                    raise InputError("所选字段不属于该节点结果")
+                patch = self._manager.validate_node_write(self._node_descriptor(node),
+                    {field: values[field] for field in fields})
+            except (ValidationError, ContextAccessError, InvalidContextPolicyError) as exc:
+                raise InputError("候选结果或字段权限无效") from exc
+            merged = self._merge(context, patch.model_dump(exclude_unset=True),
+                source=ContextSource(type=ContextSourceType.WORKFLOW_NODE, id=node.id, node_key=node.node_key))
+            context = merged.context
+            changed_fields.update(merged.changed_fields)
+        stale_ids = self._apply_context_update(project, context, frozenset(changed_fields)) if changed_fields else frozenset()
+        run.context_snapshot = {**snapshot, "planning": {**planning, "adopted": True,
+            "adopted_context_version": context.version,
+            "selections": [item.model_dump() for item in data.selections]}}
+        saved = self._save(project)
+        return ProjectContextMutationData(context=self._to_context_data(saved, self._load_context(saved)),
+            changed_fields=sorted(changed_fields), stale_node_ids=sorted(stale_ids))
 
     def write_node_context(
         self,

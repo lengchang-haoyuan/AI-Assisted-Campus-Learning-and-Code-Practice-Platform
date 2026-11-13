@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { Connection } from '@vue-flow/core'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
@@ -54,6 +54,9 @@ const savedName = ref('')
 const dirty = ref(false)
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
+const libraryOpen = ref(false)
+const inspectorOpen = ref(false)
+const inspectorToggle = ref<HTMLButtonElement | null>(null)
 
 const graphErrors = computed(() => {
   const errors = validateWorkflowGraph(nodes.value, edges.value)
@@ -139,6 +142,15 @@ function markDirty(): void {
   dirty.value = true
 }
 
+async function openInspector(): Promise<void> {
+  inspectorOpen.value = true
+  await nextTick()
+  if (window.matchMedia('(max-width: 820px)').matches) {
+    inspectorToggle.value?.focus({ preventScroll: true })
+    inspectorToggle.value?.scrollIntoView({ block: 'start', behavior: 'auto' })
+  }
+}
+
 function addNode(template: WorkflowNodeTemplate): void {
   if (locked.value || !canChangeSelection()) return
   if (nodes.value.length >= 100) {
@@ -149,6 +161,8 @@ function addNode(template: WorkflowNodeTemplate): void {
   nodes.value = [...nodes.value, node]
   selectedNodeId.value = node.id
   selectedEdgeId.value = null
+  libraryOpen.value = false
+  void openInspector()
   markDirty()
 }
 
@@ -177,12 +191,14 @@ function selectNode(nodeId: string): void {
   if (nodeId !== selectedNodeId.value && !canChangeSelection()) return
   selectedNodeId.value = nodeId
   selectedEdgeId.value = null
+  void openInspector()
 }
 
 function selectEdge(edgeId: string): void {
   if (!canChangeSelection()) return
   selectedEdgeId.value = edgeId
   selectedNodeId.value = null
+  void openInspector()
 }
 
 function clearSelection(): void {
@@ -354,8 +370,17 @@ onUnmounted(() => {
         <RouterLink class="secondary-command" :to="`/projects/${workflowStore.currentGraph.workflow.project.id}/ai`">管理 Context 与 AI</RouterLink>
       </section>
       <div class="workflow-editor-grid">
-        <WorkflowNodeLibrary :disabled="locked" @add="addNode" />
+        <div class="workflow-library-panel">
+          <button class="workflow-panel-toggle" type="button" :aria-expanded="libraryOpen" aria-controls="workflow-library" @click="libraryOpen = !libraryOpen">
+            节点库 <span>{{ libraryOpen ? '收起' : '展开添加节点' }}</span>
+          </button>
+          <div id="workflow-library" class="workflow-panel-content" :class="{ 'is-open': libraryOpen }">
+            <WorkflowNodeLibrary :disabled="locked" @add="addNode" />
+          </div>
+        </div>
         <WorkflowCanvas
+          id="workflow-canvas"
+          tabindex="-1"
           :nodes="nodes"
           :edges="edges"
           :disabled="locked || configDirty"
@@ -368,14 +393,20 @@ onUnmounted(() => {
           @node-moved="moveNode"
         />
         <aside class="workflow-inspector">
-          <WorkflowNodeConfigPanel :node="selectedNode" :disabled="locked" @pending-change="configDirty = $event" @update="updateNode" @delete="deleteNode" />
-          <WorkflowResultPanel
-            :nodes="nodes"
-            :edges="edges"
-            :errors="graphErrors"
-            :selected-edge="selectedEdge"
-            @delete-edge="deleteEdge"
-          />
+          <button ref="inspectorToggle" class="workflow-panel-toggle" type="button" :aria-expanded="inspectorOpen" aria-controls="workflow-inspector-content" @click="inspectorOpen = !inspectorOpen">
+            配置与检查 <span>{{ configDirty ? '配置待应用' : selectedNode?.data.name ?? (inspectorOpen ? '收起' : '展开') }}</span>
+          </button>
+          <div id="workflow-inspector-content" class="workflow-panel-content" :class="{ 'is-open': inspectorOpen }">
+            <a class="workflow-back-to-canvas text-command" href="#workflow-canvas" @click="inspectorOpen = false">返回画布</a>
+            <WorkflowNodeConfigPanel :node="selectedNode" :disabled="locked" @pending-change="configDirty = $event" @update="updateNode" @delete="deleteNode" />
+            <WorkflowResultPanel
+              :nodes="nodes"
+              :edges="edges"
+              :errors="graphErrors"
+              :selected-edge="selectedEdge"
+              @delete-edge="deleteEdge"
+            />
+          </div>
         </aside>
       </div>
       <WorkflowExecutionPanel :runs="runs" :selected="selected" :loading="runsLoading" :busy="locked"

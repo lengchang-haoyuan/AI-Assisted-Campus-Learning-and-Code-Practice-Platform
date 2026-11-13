@@ -38,12 +38,12 @@
   ],
   "errors": [],
   "screenshots": [
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\preparation-desktop.png",
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\preparation-390.png",
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\workbench-desktop.png",
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\workbench-390.png",
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\candidate-readonly.png",
-    "C:\\Users\\Administrator\\Desktop\\毕业设计\\ScholarHub\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\legacy-canvas.png"
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\preparation-desktop.png",
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\preparation-390.png",
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\workbench-desktop.png",
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\workbench-390.png",
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\candidate-readonly.png",
+    "<project>\\开发相关文档\\阶段报告\\AI大数据改造\\V2\\S09-证据\\real\\legacy-canvas.png"
   ],
   "restore_session": "23bb934f-17a0-40cf-ab41-a7394715eb6a",
   "passed": true

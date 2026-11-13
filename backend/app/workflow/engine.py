@@ -49,17 +49,13 @@ from app.workflow.registry import (
 )
 from app.workflow.schemas import (
     WORKFLOW_NODE_RESULT_SCHEMAS,
-    ArchitectureDesignNodeResult,
-    RequirementsAnalysisNodeResult,
-    TechStackAnalysisNodeResult,
     WorkflowNodeInput,
     WorkflowNodeResult,
     TeachingNodeInput,
     CodeTeachingNodeInput,
-    ExerciseHintNodeResult,
-    CodeExplanationNodeResult,
-    AnswerReviewNodeResult,
 )
+
+from app.workflow.planning import PLANNING_NODE_TYPES, PLANNING_MODE, planning_updates
 
 MIN_NODE_COMPLETION_TOKENS = 256
 
@@ -130,7 +126,13 @@ class WorkflowEngine:
             raise ConflictError(
                 f"项目上下文已过期，请先同步字段：{', '.join(stale_fields)}"
             )
-        plan = self._build_plan(workflow, mode)
+        planning = any(node.node_type in PLANNING_NODE_TYPES for node in workflow.nodes)
+        # 候选未写入正式资料，规划图必须完整重跑，不能依赖上一轮的临时 Context。
+        plan = self._build_plan(workflow, WorkflowRunMode.ALL if planning else mode)
+        base_context_version = context.version
+        snapshot = context.to_storage()
+        if planning:
+            snapshot["planning"] = {"mode": PLANNING_MODE, "workflow_version": expected_version}
         node_inputs = {
             node.id: self._node_input(node, workflow.project.description)
             for node in workflow.nodes
@@ -145,7 +147,7 @@ class WorkflowEngine:
                 workflow_id,
                 user_id,
                 expected_version=expected_version,
-                context_snapshot=context.to_storage(),
+                context_snapshot=snapshot,
                 stale_before=stale_before,
             )
         except WorkflowActiveRunError as exc:
@@ -281,7 +283,7 @@ class WorkflowEngine:
                             total_tokens=completion_tokens_used,
                         )
 
-                    updates = self._context_updates(result)
+                    updates = planning_updates(result)
                     descriptor = self._context_node(node)
                     merged = ContextMergeResult(context, frozenset())
                     if updates:
@@ -310,7 +312,7 @@ class WorkflowEngine:
                         node.id,
                         request.id,
                         expected_workflow_version=expected_version,
-                        expected_context_version=context.version,
+                        expected_context_version=base_context_version if planning else context.version,
                         context=merged.context,
                         changed_fields=merged.changed_fields,
                         stale_node_ids=stale_node_ids,
@@ -341,7 +343,7 @@ class WorkflowEngine:
 
                 completed = self._repository.finish_run(
                     run.id, expected_workflow_version=expected_version,
-                    expected_context_version=context.version,
+                    expected_context_version=base_context_version if planning else context.version,
                 )
                 self._log_run(
                     "workflow_run_finished",
@@ -601,46 +603,6 @@ class WorkflowEngine:
     @staticmethod
     def _context_node(node: WorkflowNode) -> ContextNode:
         return ContextNode(id=node.id, node_type=node.node_type, config=node.config)
-
-    @staticmethod
-    def _context_updates(result: WorkflowNodeResult) -> dict[str, object]:
-        if isinstance(result, (ExerciseHintNodeResult, CodeExplanationNodeResult, AnswerReviewNodeResult)):
-            # 教学输出由已有节点结果和运行记录保存，不改写项目需求与技术栈。
-            return {}
-        if isinstance(result, RequirementsAnalysisNodeResult):
-            return {
-                "requirements": [
-                    item.model_dump(mode="json") for item in result.requirements
-                ],
-                "features": list(result.features),
-                "constraints": list(result.constraints),
-            }
-        if isinstance(result, TechStackAnalysisNodeResult):
-            return {
-                "language": result.language.value,
-                "framework": result.framework.value,
-                "frontend": result.frontend.value,
-                "backend": result.backend.value,
-                "database": result.database.value,
-            }
-        if isinstance(result, ArchitectureDesignNodeResult):
-            return {
-                "architecture": {
-                    "style": result.style,
-                    "components": [
-                        component.model_dump(mode="json")
-                        for component in result.components
-                    ],
-                    "data_flows": [
-                        flow.model_dump(mode="json") for flow in result.data_flows
-                    ],
-                    "decisions": [
-                        decision.model_dump(mode="json")
-                        for decision in result.decisions
-                    ],
-                }
-            }
-        raise TypeError("未知 Workflow 节点结果")
 
     def _fail_run(
         self,

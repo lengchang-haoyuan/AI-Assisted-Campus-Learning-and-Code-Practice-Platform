@@ -30,3 +30,14 @@ Thumbs.db
 .impeccable/review/diff/
 .impeccable/review/hero-repro.png
 assets/plates/
+
+# Public release: local state and generated artifacts
+.rivet/
+tmp/
+output/
+docs/ai-worklogs/
+**/__pycache__/
+*.log
+*.sqlite
+*.db
+*.crc

@@ -87,8 +87,8 @@ onMounted(() => {
   <section class="page-shell workflows-page">
     <header class="workspace-hero workflow-list-hero">
       <div>
-        <h1>Workflow 工作区</h1>
-        <p>把项目分析过程整理成可保存、可检查的节点图。</p>
+        <h1>项目规划编排</h1>
+        <p>高级工具：组织需求分析、技术选型与架构建议，保存并回顾运行记录。学习练习请从项目准备进入。</p>
       </div>
       <button class="primary-command" type="button" @click="showCreateForm = !showCreateForm">
         {{ showCreateForm ? '收起' : '新建工作流' }}
@@ -132,7 +132,7 @@ onMounted(() => {
 
     <div v-else-if="workflowStore.page.items.length === 0" class="state-panel">
       <strong>还没有工作流</strong>
-      <p>从一个项目和一张空画布开始。</p>
+      <p>选择项目，创建用于项目规划的节点图。</p>
       <button class="primary-command" type="button" @click="showCreateForm = true">新建工作流</button>
     </div>
 

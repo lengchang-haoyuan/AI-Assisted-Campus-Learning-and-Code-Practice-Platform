@@ -99,7 +99,7 @@ onMounted(() => {
     <header class="page-header">
       <div>
         <h1>项目库</h1>
-        <p>管理项目范围、技术栈、状态和交付目标。</p>
+        <p>按页查看项目；顶部筛选仅匹配当前页的项目或技术栈。</p>
       </div>
       <button class="primary-command" type="button" @click="editorOpen = !editorOpen">
         {{ editorOpen ? '收起创建表单' : '新建项目' }}
@@ -121,8 +121,8 @@ onMounted(() => {
     </section>
 
     <div v-if="searchQuery" class="search-result-bar">
-      <span>“{{ route.query.q }}”的当前页搜索结果：{{ visibleProjects.length }} 个</span>
-      <RouterLink to="/projects">清除搜索</RouterLink>
+      <span>“{{ route.query.q }}”的当前页筛选结果：{{ visibleProjects.length }} 个</span>
+      <RouterLink to="/projects">清除筛选</RouterLink>
     </div>
 
     <div v-if="projectStore.listError" class="inline-alert is-error" role="alert">
@@ -147,8 +147,8 @@ onMounted(() => {
     </section>
 
     <section v-else class="empty-state wide-empty-state">
-      <h2>{{ searchQuery ? '没有找到匹配项目' : '还没有项目' }}</h2>
-      <p>{{ searchQuery ? '调整搜索词，或返回查看当前页全部项目。' : '创建第一个项目，开始记录代码实践。' }}</p>
+      <h2>{{ searchQuery ? '当前页没有匹配项目' : '还没有项目' }}</h2>
+      <p>{{ searchQuery ? '可调整筛选词，或切换分页继续查找。' : '创建第一个项目，开始记录代码实践。' }}</p>
       <button v-if="!searchQuery" class="primary-command" type="button" @click="editorOpen = true">
         创建项目
       </button>

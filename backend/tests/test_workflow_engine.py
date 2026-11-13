@@ -375,24 +375,27 @@ class FakeExecutionRepository:
                 target.status = WorkflowNodeStatus.STALE
         self.stale_events.append(values["stale_node_ids"])
         context = values["context"]
-        self.workflow.project.context_data = context.to_storage()
-        context_values = context.values.model_dump(mode="python")
-        for field_name in values["changed_fields"]:
-            project_name = {
-                "project_name": "name",
-                "language": "language",
-                "framework": "framework",
-                "frontend": "frontend",
-                "backend": "backend",
-                "database": "database",
-                "difficulty": "difficulty",
-                "requirements": "requirements",
-                "output_requirement": "output_requirement",
-            }.get(field_name)
-            if project_name is not None:
-                setattr(self.workflow.project, project_name, context_values[field_name])
+        run = next(item for item in self.runs if item.id == run_id)
+        candidate_mode = (run.context_snapshot or {}).get("planning", {}).get("mode") == "candidate-v1"
+        if not candidate_mode:
+            self.workflow.project.context_data = context.to_storage()
+            context_values = context.values.model_dump(mode="python")
+            for field_name in values["changed_fields"]:
+                project_name = {
+                    "project_name": "name",
+                    "language": "language",
+                    "framework": "framework",
+                    "frontend": "frontend",
+                    "backend": "backend",
+                    "database": "database",
+                    "difficulty": "difficulty",
+                    "requirements": "requirements",
+                    "output_requirement": "output_requirement",
+                }.get(field_name)
+                if project_name is not None:
+                    setattr(self.workflow.project, project_name, context_values[field_name])
         node.status = WorkflowNodeStatus.SUCCESS
-        node.context_version = context.version
+        node.context_version = values["expected_context_version"] if candidate_mode else context.version
         node.output_data = {
             "run_id": run_id,
             "request_id": request_id,
@@ -545,7 +548,7 @@ def make_engine(
 
 
 class WorkflowEngineTests(unittest.TestCase):
-    def test_three_node_workflow_persists_results_and_context(self) -> None:
+    def test_three_node_workflow_keeps_official_context_and_passes_candidates(self) -> None:
         workflow = make_workflow()
         repository = FakeExecutionRepository(workflow)
         provider = QueueProvider(
@@ -572,11 +575,12 @@ class WorkflowEngineTests(unittest.TestCase):
         )
         self.assertTrue(all(item.result is not None for item in run.ai_requests))
         context = workflow.project.context_data
-        self.assertEqual(context["version"], 3)
-        self.assertEqual(context["values"]["features"], ["项目管理", "学习记录"])
-        self.assertEqual(
-            context["values"]["architecture"]["style"], "分层模块化单体"
-        )
+        self.assertEqual(context["version"], 1)
+        self.assertEqual(context["values"]["features"], [])
+        self.assertIsNone(context["values"]["architecture"])
+        self.assertEqual(run.context_snapshot["planning"]["mode"], "candidate-v1")
+        self.assertIn("项目管理", provider.requests[1].messages[-1].content)
+        self.assertEqual(run.ai_requests[2].result.structured_result["style"], "分层模块化单体")
         self.assertEqual(len(provider.requests), 3)
         self.assertTrue(
             all(request_data.response_format.value == "json_object" for request_data in provider.requests)
@@ -601,7 +605,7 @@ class WorkflowEngineTests(unittest.TestCase):
         workflow.nodes[2].status = WorkflowNodeStatus.SUCCESS
         repository.stale_events.clear()
         second_provider = QueueProvider(
-            [tech_stack_json(language="Java"), architecture_json(backend="Spring Boot")]
+            [requirements_json(), tech_stack_json(language="Java"), architecture_json(backend="Spring Boot")]
         )
 
         rerun = asyncio.run(
@@ -614,42 +618,29 @@ class WorkflowEngineTests(unittest.TestCase):
         )
 
         self.assertEqual(rerun.status, WorkflowRunStatus.COMPLETED)
-        self.assertEqual(len(rerun.ai_requests), 2)
+        self.assertEqual(len(rerun.ai_requests), 3)
         self.assertEqual(
             [item.request_type for item in rerun.ai_requests],
-            ["tech_stack_analysis", "architecture_design"],
+            ["requirements_analysis", "tech_stack_analysis", "architecture_design"],
         )
         self.assertIn(23, repository.stale_events[0])
-        self.assertEqual(workflow.project.language, "Java")
-        self.assertEqual(workflow.project.backend, "Spring Boot")
+        self.assertEqual(workflow.project.language, "Python")
+        self.assertEqual(rerun.ai_requests[1].result.structured_result["language"]["value"], "Java")
+        self.assertEqual(workflow.project.backend, "FastAPI")
         self.assertEqual(workflow.nodes[2].status, WorkflowNodeStatus.SUCCESS)
 
-    def test_completed_workflow_default_rerun_creates_no_duplicate(self) -> None:
+    def test_completed_planning_rerun_generates_full_chain(self) -> None:
         workflow = make_workflow()
         repository = FakeExecutionRepository(workflow)
-        engine = make_engine(
-            repository,
-            QueueProvider([requirements_json(), tech_stack_json(), architecture_json()]),
-        )
-        asyncio.run(
-            engine.run(
-                workflow.id,
-                1,
-                expected_version=workflow.version,
-                mode=WorkflowRunMode.INCOMPLETE,
-            )
-        )
-
-        with self.assertRaises(ConflictError):
-            asyncio.run(
-                engine.run(
-                    workflow.id,
-                    1,
-                    expected_version=workflow.version,
-                    mode=WorkflowRunMode.INCOMPLETE,
-                )
-            )
-        self.assertEqual(len(repository.runs), 1)
+        provider = QueueProvider([requirements_json(), tech_stack_json(), architecture_json()] * 2)
+        engine = make_engine(repository, provider)
+        for _ in range(2):
+            run = asyncio.run(engine.run(workflow.id, 1, expected_version=workflow.version,
+                mode=WorkflowRunMode.INCOMPLETE))
+            self.assertEqual(run.status, WorkflowRunStatus.COMPLETED)
+            self.assertEqual(len(run.ai_requests), 3)
+        self.assertEqual(len(repository.runs), 2)
+        self.assertEqual(workflow.project.context_data["version"], 1)
 
     def test_provider_failure_is_persisted(self) -> None:
         workflow = make_workflow()

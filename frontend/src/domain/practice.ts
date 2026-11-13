@@ -16,7 +16,7 @@ export function availableActions(session: PracticeSession): PracticeAction[] {
   if (session.status === 'cancelled') return ['resume']
   if (session.status === 'running') return ['cancel', 'resume']
   const actions: PracticeAction[] = ['cancel']
-  if (session.status === 'ready') return ['start', ...actions]
+  if (session.status === 'ready') return session.current_step_key === 'understand' ? ['confirm', 'start', ...actions] : actions
   if (session.status === 'failed') actions.push('resume', 'continue')
   else actions.push('hint', 'explain')
   if (session.current_step_key === 'understand' && session.status === 'waiting_confirmation') actions.push('confirm')

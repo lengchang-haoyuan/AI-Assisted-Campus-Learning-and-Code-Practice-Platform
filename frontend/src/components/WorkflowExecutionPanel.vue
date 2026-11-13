@@ -88,12 +88,12 @@ async function copyResult(value: JsonValue): Promise<void> {
     <header class="workflow-execution__heading">
       <div>
         <h2 id="workflow-execution-title">AI 运行与结果</h2>
-        <p>选择一条运行记录，再打开其中的节点，查看对应分析与建议。生成结果会保存在运行记录中。</p>
+        <p>选择一条运行记录，再打开其中的节点，查看对应分析与建议。新规划结果只保存为候选，请在项目准备的“AI 候选与字段差异”中采纳。含规划节点的图每次完整重跑，可能再次产生模型用量。</p>
       </div>
       <label class="field">
         运行范围
         <select :value="mode" :disabled="busy" @change="emit('update:mode', ($event.target as HTMLSelectElement).value as WorkflowRunMode)">
-          <option value="incomplete">继续未完成的节点</option>
+          <option value="incomplete">继续未完成节点（规划图完整重跑）</option>
           <option value="all">重新运行全部节点</option>
         </select>
       </label>
@@ -136,6 +136,7 @@ async function copyResult(value: JsonValue): Promise<void> {
           <div><h3>运行 #{{ selected.id }} <span class="workflow-run-status" :data-status="selected.status">{{ label(selected.status) }}</span></h3><p>{{ time(selected.created_at) }} · Context v{{ selected.context_version }}</p></div>
           <p class="workflow-run-overview__count">已有结果 <strong>{{ resultCount }}<span> / {{ selected.nodes.length }}</span></strong></p>
         </header>
+        <p v-if="selected.planning_mode === 'candidate-v1'" class="muted-copy">{{ selected.adopted ? '本次规划已采纳。' : '本次为候选生成，尚未采纳到正式项目资料。' }}</p><p v-else class="muted-copy">历史或非规划运行；旧版规划可能已自动写回资料。</p>
         <p v-if="selected.error" role="alert" class="inline-alert is-error">{{ selected.error.message }} {{ errorHints[selected.error.code] || '请检查节点配置，或刷新运行记录后重试。' }}（{{ selected.error.code }}）</p>
         <details v-if="selected.nodes.length" class="workflow-run-chart">
           <summary>节点运行统计 <span>查看耗时与用量</span></summary>

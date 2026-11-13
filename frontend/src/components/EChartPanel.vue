@@ -31,32 +31,36 @@ const props = defineProps<{
 const chartElement = ref<HTMLDivElement | null>(null)
 let chart: EChartsType | null = null
 let resizeObserver: ResizeObserver | null = null
+let rendered = false
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function renderChart(): void {
   if (!chartElement.value || props.empty) {
     chart?.clear()
+    rendered = false
     return
   }
   chart ??= init(chartElement.value, undefined, { renderer: 'canvas' })
-  const option = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? { ...props.option, animation: false }
-    : props.option
+  // 保留全量替换以清除旧系列；已有图更新时直接显示最终值。
+  const option = { ...props.option, animation: !reducedMotion.matches && !rendered && props.option.animation !== false }
   chart.setOption(option, { notMerge: true })
+  rendered = true
 }
 
 onMounted(() => {
   renderChart()
+  reducedMotion.addEventListener('change', renderChart)
   if (chartElement.value) {
     resizeObserver = new ResizeObserver(() => chart?.resize())
     resizeObserver.observe(chartElement.value)
   }
 })
 
-watch(() => props.option, renderChart, { deep: true })
-watch(() => props.empty, renderChart)
+watch([() => props.option, () => props.empty], renderChart, { deep: true })
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
+  reducedMotion.removeEventListener('change', renderChart)
   chart?.dispose()
   chart = null
 })

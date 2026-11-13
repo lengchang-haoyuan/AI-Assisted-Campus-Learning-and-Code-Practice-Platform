@@ -223,6 +223,9 @@ class WorkflowRunData:
     started_at: datetime | None
     finished_at: datetime | None
     created_at: datetime
+    planning_mode: str | None = None
+    workflow_version: int | None = None
+    adopted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -785,6 +788,9 @@ class WorkflowService:
             workflow_id=run.workflow_id,
             status=run.status,
             context_version=context_version,
+            planning_mode=(snapshot.get("planning") or {}).get("mode"),
+            workflow_version=(snapshot.get("planning") or {}).get("workflow_version"),
+            adopted=bool((snapshot.get("planning") or {}).get("adopted")),
             error=run_error,
             nodes=node_results,
             started_at=run.started_at,

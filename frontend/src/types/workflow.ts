@@ -139,6 +139,9 @@ export interface WorkflowRunResponse {
   workflow_id: number
   status: WorkflowRunStatus
   context_version: number
+  planning_mode: string | null
+  workflow_version: number | null
+  adopted: boolean
   error: WorkflowRunError | null
   nodes: WorkflowRunNodeResponse[]
   started_at: string | null

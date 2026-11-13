@@ -5,8 +5,8 @@ import type { EChartsCoreOption } from 'echarts/core'
 
 import EChartPanel from '@/components/EChartPanel.vue'
 import PracticeAnalyticsPanel from '@/components/PracticeAnalyticsPanel.vue'
-import { buildOfflineChartData, buildProcessInsights, formatBatchInstant, formatRatio, teachingSummary, useOfflineAnalytics } from '@/composables/useOfflineAnalytics'
-import type { OfflineBatchInfo, OfflineDatasetKind } from '@/types/offlineAnalytics'
+import { buildOfflineChartData, buildProcessInsights, formatBatchInstant, formatRatio, latestReturnedCount, teachingSummary, useOfflineAnalytics } from '@/composables/useOfflineAnalytics'
+import type { OfflineBatchInfo, OfflineDatasetKind, OfflineTopicSummary } from '@/types/offlineAnalytics'
 import '@/styles/offline-analytics.css'
 
 const route = useRoute()
@@ -22,6 +22,7 @@ const startInput = ref('')
 const endInput = ref('')
 const focusedDay = ref('')
 const trendMode = ref<'minutes' | 'records'>('minutes')
+const teachingView = ref<'revision' | 'feedback'>('revision')
 const teaching = computed(() => detail.value ? teachingSummary(detail.value) : null)
 const practiceBatch = computed(() => detail.value?.schema_version === 'scholarhub-source-2.0' ? detail.value : null)
 const charts = computed(() => detail.value ? buildOfflineChartData(detail.value) : null)
@@ -44,7 +45,9 @@ const summary = computed(() => {
 })
 const nextStep = computed(() => {
   if (!detail.value) return ''
-  if (teachingSummary(detail.value).pending_latest_count > 0) return '先核对待评版本与反馈，再安排下一步。'
+  const submissions = teachingSummary(detail.value)
+  if (latestReturnedCount(submissions) > 0) return '有作业的最新版本已被退回，先查看教师的修改意见。'
+  if (submissions.pending_latest_count > 0) return '有作业仍待教师评阅。'
   if (detail.value.tasks_summary.overdue_unfinished > 0) return '先核对逾期未完任务的计划与当前状态。'
   if (detail.value.records_summary.missing_duration_count > 0) return '记录时长尚有缺失，避免将已知分钟当成全部投入。'
   return '按具体任务要求继续实践。'
@@ -98,6 +101,12 @@ const trendOption = computed<EChartsCoreOption>(() => ({
     { name: '时长缺失记录', type: 'bar', stack: 'records', barMaxWidth: 34, data: charts.value?.missing ?? [] },
   ],
 }))
+function firstFeedbackNote(submissions: OfflineTopicSummary): string {
+  const coverage = `已有 ${submissions.first_review_covered} / ${submissions.cohort_count} 份作业收到首次反馈。`
+  if (submissions.first_review_wait_mean_minutes === null) return coverage
+  const minutes = Number(submissions.first_review_wait_mean_minutes).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return `${coverage}从对应版本提交到首次反馈，平均等待 ${minutes} 分钟。`
+}
 function countOption(items: { name: string; value: number }[]): EChartsCoreOption {
   return {
     animationDuration: 320, aria: { enabled: true, decal: { show: true } }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
@@ -110,6 +119,7 @@ function countOption(items: { name: string; value: number }[]): EChartsCoreOptio
 const figures = computed(() => {
   if (!detail.value) return []
   const r = detail.value.records_summary, t = detail.value.tasks_summary, c = teachingSummary(detail.value)
+  const showFeedback = teachingView.value === 'feedback'
   return [
     { key: 'trend', title: trendMode.value === 'minutes' ? '记录分钟的变化' : '有记录的日子', subtitle: '分钟是背景，记录覆盖决定这条趋势能说明多少。', option: trendOption.value, empty: r.valid_unique_rows === 0,
       emptyText: '本批没有学习记录，不能据此判断没有实践。', aria: '记录分钟与记录覆盖趋势图', note: '明确为零保留零点；有记录但全部时长未知时，分钟曲线断开。数值可在下方日明细核对。' },
@@ -117,8 +127,17 @@ const figures = computed(() => {
       emptyText: '本批没有可分类的记录。', aria: '普通记录与可信教学来源分布', note: '普通' + r.ordinary_count + ' · 可信教学' + r.trusted_teaching_count + ' · 未核实声明' + r.unverified_claim_count + '。教师确认不会补造时长。' },
     { key: 'task', title: '任务还剩哪些状态', subtitle: t.completed + ' / ' + t.total + '完成；取消保留在全部任务分母内。', option: countOption(charts.value?.tasks ?? []), empty: t.total === 0,
       emptyText: '本批无个人任务，完成率无样本。', aria: '个人任务完成取消与未完成分布', note: '这是快照时的任务状态，按计划 DATE 归日，不是各历史日的收盘状态。' },
-    { key: 'topic', title: '提交的确认路径', subtitle: '以周期内首次提交为群组，追踪截至快照的最新状态。', option: countOption(charts.value?.confirmations ?? []), empty: c.cohort_count === 0,
-      emptyText: '本批没有首次提交群组，相关比例无样本。', aria: '首次确认修订后确认与待评提交分布', note: '首次正确可直接确认，修订不是必经步骤。教师确认不等同于平台执行代码测试通过。' },
+    {
+      key: 'topic', title: '作业修订与教师反馈',
+      subtitle: `本周期首次提交了 ${c.cohort_count} 份作业，统计截至该批次快照。`,
+      option: countOption((showFeedback ? charts.value?.reviewHistogram : charts.value?.confirmations) ?? []),
+      empty: (showFeedback ? c.first_review_covered : c.cohort_count) === 0,
+      emptyText: c.cohort_count === 0 ? '本周期没有首次提交的作业。' : '截至快照尚无教师反馈，暂无等待时长样本。',
+      aria: showFeedback ? '作业首次反馈等待时长分布，按作业份数统计' : '作业最新版本的确认、待评和退回情况，按作业份数统计',
+      note: showFeedback
+        ? firstFeedbackNote(c)
+        : `曾被退回 ${c.returned_ever_count} 份，其中 ${c.revised_count} 份已重交，${c.revised_confirmed_count} 份在修订后获教师确认。`,
+    },
   ]
 })
 const ruleTitles: Record<string, string> = {
@@ -134,6 +153,17 @@ const ruleTitles: Record<string, string> = {
       <h1>我的学习洞察</h1><p>{{ summary }}</p>
       <a v-if="detail && !isEmptyBatch" class="offline-next-step" href="#process-insights">{{ nextStep }} 查看依据</a>
     </header>
+    <p v-if="detailLoading" class="offline-status" role="status">正在读取所选批次；所有图表将在完整结果返回后一起更新。</p>
+    <div v-if="error" class="offline-alert" role="alert"><div><strong>{{ forbiddenMessage || error }}</strong><p v-if="staleMessage">{{ staleMessage }}</p></div><button type="button" @click="retry">重试请求</button></div>
+    <section v-if="!detail && !detailLoading && !listLoading && !error" class="offline-empty" aria-label="暂无可读分析">
+      <h2>{{ emptyReason === 'no_matching_batch' ? '这个周期还没有分析' : emptyReason === 'page_empty' ? '这一页没有分析' : '从一次完整的分析开始' }}</h2><p>{{ emptyCopy }}</p>
+      <p>当前来源：{{ kind === 'business' ? '我的业务记录' : '受控演示样例' }}。</p>
+      <p v-if="kind === 'business'">记录和任务仍可正常使用；浏览此页不会启动新的计算或调用 AI。</p>
+      <button v-if="emptyReason === 'no_matching_batch'" class="button-quiet" type="button" @click="clearPeriod">清除日期筛选</button>
+      <button v-else-if="emptyReason === 'page_empty' && page > 1" class="button-quiet" type="button" @click="changePage(page - 1)">返回上一页</button>
+      <RouterLink v-if="kind === 'business'" to="/workspace/records">查看我的学习记录</RouterLink>
+      <button v-else class="button-quiet" type="button" @click="changeKind('business')">查看我的业务记录</button>
+    </section>
     <form class="offline-controls" aria-label="筛选已发布分析" @submit.prevent="applyPeriod(startInput, endInput)">
       <div class="offline-controls__selection">
         <label>数据来源<select aria-label="数据来源" :value="kind" @change="chooseKind"><option value="business">我的业务记录</option><option value="controlled">受控演示样例</option></select></label>
@@ -144,19 +174,16 @@ const ruleTitles: Record<string, string> = {
         </select></label>
         <button class="secondary-command" type="button" :disabled="listLoading" @click="refreshList()">{{ listLoading ? '刷新中…' : '刷新批次' }}</button>
       </div>
-      <div class="offline-controls__dates">
-        <label>开始日期<input v-model="startInput" type="date" /></label><label>结束日期<input v-model="endInput" type="date" /></label>
-        <button class="primary-command" type="submit" :disabled="listLoading">筛选周期</button><button class="button-quiet" type="button" @click="clearPeriod">清除日期</button>
-        <p>按完整分析周期筛选，不截取部分日期重算专题。</p>
-      </div>
+      <details class="offline-period-filter">
+        <summary>按完整周期筛选</summary>
+        <div class="offline-controls__dates">
+          <label>开始日期<input v-model="startInput" type="date" /></label><label>结束日期<input v-model="endInput" type="date" /></label>
+          <button class="primary-command" type="submit" :disabled="listLoading">筛选周期</button><button class="button-quiet" type="button" @click="clearPeriod">清除日期</button>
+          <p>按完整分析周期筛选，不截取部分日期重算专题。</p>
+        </div>
+      </details>
       <div v-if="totalPages > 1" class="offline-pagination"><span>共 {{ total }} 个批次 · 第 {{ page }} / {{ totalPages }} 页</span><button type="button" :disabled="page <= 1 || listLoading" @click="changePage(page - 1)">上一页</button><button type="button" :disabled="page >= totalPages || listLoading" @click="changePage(page + 1)">下一页</button></div>
     </form>
-    <p v-if="detailLoading" class="offline-status" role="status">正在读取所选批次；所有图表将在完整结果返回后一起更新。</p>
-    <div v-if="error" class="offline-alert" role="alert"><div><strong>{{ forbiddenMessage || error }}</strong><p v-if="staleMessage">{{ staleMessage }}</p></div><button type="button" @click="retry">重试请求</button></div>
-    <section v-if="!detail && !detailLoading && !listLoading && !error" class="offline-empty" aria-label="暂无本人分析">
-      <h2>{{ emptyReason === 'no_matching_batch' ? '这个周期还没有分析' : emptyReason === 'page_empty' ? '这一页没有分析' : '从一次完整的分析开始' }}</h2><p>{{ emptyCopy }}</p>
-      <p v-if="kind === 'business'">记录和任务仍可正常使用；浏览此页不会启动新的计算或调用 AI。</p><RouterLink to="/workspace/records">查看我的学习记录</RouterLink>
-    </section>
     <template v-if="detail">
       <section class="offline-batch-context" aria-label="当前同屏分析批次" :data-batch-id="detail.batch_id">
         <div><strong>{{ detail.period_start }} 至 {{ detail.period_end }}</strong><span class="offline-kind">{{ isFixture ? '验证样例' : detail.dataset_kind === 'controlled' ? '受控演示样例' : '本人业务记录' }}</span></div>
@@ -169,8 +196,16 @@ const ruleTitles: Record<string, string> = {
       <div v-if="isEmptyBatch" class="offline-empty offline-empty--batch"><h2>本批没有可绘制样本</h2><p>该批次已完成且属于本人；无记录、任务或提交时显示无样本，不把空集合解释为全部完成。</p></div>
       <div v-else class="offline-chart-grid" :data-chart-batch="detail.batch_id">
         <section v-for="figure in figures" :key="figure.key" class="offline-figure">
-          <div class="offline-figure__heading"><div><h2>{{ figure.title }}</h2><p>{{ figure.subtitle }}</p></div><div v-if="figure.key === 'trend'" class="offline-view-switch" role="group" aria-label="趋势视图"><button type="button" :aria-pressed="trendMode === 'minutes'" @click="trendMode = 'minutes'">分钟</button><button type="button" :aria-pressed="trendMode === 'records'" @click="trendMode = 'records'">记录数</button></div></div>
+          <div class="offline-figure__heading">
+            <div><h2>{{ figure.title }}</h2><p>{{ figure.subtitle }}</p></div>
+            <div v-if="figure.key === 'trend'" class="offline-view-switch" role="group" aria-label="趋势视图"><button type="button" :aria-pressed="trendMode === 'minutes'" @click="trendMode = 'minutes'">分钟</button><button type="button" :aria-pressed="trendMode === 'records'" @click="trendMode = 'records'">记录数</button></div>
+            <div v-if="figure.key === 'topic'" class="offline-view-switch" role="group" aria-label="作业分析视图">
+              <button type="button" :aria-pressed="teachingView === 'revision'" @click="teachingView = 'revision'">修订结果</button>
+              <button type="button" :aria-pressed="teachingView === 'feedback'" @click="teachingView = 'feedback'">首次反馈</button>
+            </div>
+          </div>
           <EChartPanel :option="figure.option" :empty="figure.empty" :empty-text="figure.emptyText" :ariaLabel="figure.aria" /><p class="offline-chart-note">{{ figure.note }}</p>
+          <RouterLink v-if="figure.key === 'topic' && detail.dataset_kind === 'business' && !isFixture && teaching && teaching.cohort_count > 0" to="/campus/submissions" class="offline-chart-note">到我的提交查看当前版本和教师意见 →</RouterLink>
         </section>
       </div>
       <section id="process-insights" class="offline-insights" aria-labelledby="process-insights-title">

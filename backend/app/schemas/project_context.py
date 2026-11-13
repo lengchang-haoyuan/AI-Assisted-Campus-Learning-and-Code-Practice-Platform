@@ -114,3 +114,16 @@ class NodeContextResponse(BaseModel):
     context_version: int
     values: JsonObject
     is_stale: bool
+
+
+class PlanningSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: int = Field(ge=1)
+    fields: list[str] = Field(min_length=1, max_length=10)
+
+
+class PlanningAdoptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_context_version: int = Field(ge=1)
+    expected_workflow_version: int = Field(ge=1)
+    selections: list[PlanningSelection] = Field(min_length=1, max_length=100)

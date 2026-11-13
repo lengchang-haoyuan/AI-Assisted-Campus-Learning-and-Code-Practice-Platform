@@ -42,3 +42,11 @@ export async function writeNodeContext(workflowId: number, nodeId: number, expec
   const response = await apiClient.post<ProjectContextMutationResponse>(`/workflows/${workflowId}/nodes/${nodeId}/context/write`, { expected_version: expectedVersion, values })
   return response.data
 }
+
+export async function adoptPlanning(workflowId: number, runId: number, expectedContextVersion: number,
+  expectedWorkflowVersion: number, selections: { request_id: number; fields: string[] }[]): Promise<ProjectContextMutationResponse> {
+  const response = await apiClient.post<ProjectContextMutationResponse>(`/workflows/${workflowId}/runs/${runId}/adopt`, {
+    expected_context_version: expectedContextVersion, expected_workflow_version: expectedWorkflowVersion, selections,
+  })
+  return response.data
+}

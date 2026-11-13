@@ -7,11 +7,13 @@ import { getCampusMe } from '@/api/campus'
 import UiIcon from '@/components/UiIcon.vue'
 import brandMark from '@/assets/campus-studio/brand-mark.png'
 import '@/styles/campus-studio.css'
+import '@/styles/interaction-motion.css'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const searchLabel = computed(() => route.name === 'projects' ? '筛选本页项目或技术栈' : '筛选项目库第 1 页')
 const isCampusAdmin = ref(false)
 const hasCampusMembership = ref(false)
 const searchOpen = ref(false)
@@ -23,10 +25,9 @@ const primaryDestinations = [
   { to: '/projects', label: '项目库', icon: 'project' },
   { to: '/workspace/dashboard', label: '我的桌面', icon: 'workspace' },
   { to: '/learning', label: '学习系统', icon: 'learning' },
-  { to: '/workflows', label: '工作流', icon: 'workflow' },
   { to: '/analytics', label: '数据', icon: 'data' },
 ] as const
-const mobileDestinations = [primaryDestinations[0], primaryDestinations[2], primaryDestinations[4], primaryDestinations[6]]
+const mobileDestinations = [primaryDestinations[0], primaryDestinations[2], primaryDestinations[4], primaryDestinations[5]]
 
 const userInitial = computed(() => authStore.currentUser?.username.slice(0, 1).toUpperCase() || 'S')
 
@@ -46,6 +47,7 @@ function closeNavigation(): void {
 }
 
 watch(() => route.fullPath, () => {
+  searchQuery.value = typeof route.query.q === 'string' ? route.query.q : ''
   closeNavigation()
   searchOpen.value = false
 })
@@ -85,18 +87,18 @@ function logout(): void {
         </RouterLink>
       </nav>
 
-      <button class="studio-mobile-search studio-icon-button" type="button" aria-label="打开项目搜索" :aria-expanded="searchOpen" aria-controls="studio-global-search" @click="searchOpen = !searchOpen">
+      <button class="studio-mobile-search studio-icon-button" type="button" aria-label="打开项目库页内筛选" :aria-expanded="searchOpen" aria-controls="studio-global-search" @click="searchOpen = !searchOpen">
         <UiIcon name="search" />
       </button>
       <form id="studio-global-search" class="global-search" :class="{ 'is-open': searchOpen }" role="search" @submit.prevent="search">
-        <label class="sr-only" for="global-search-input">搜索项目或技术栈</label>
+        <label class="sr-only" for="global-search-input">{{ searchLabel }}</label>
         <input
           id="global-search-input"
           v-model="searchQuery"
           type="search"
-          placeholder="搜索项目或技术栈"
+          :placeholder="searchLabel"
         />
-        <button type="submit" aria-label="搜索"><UiIcon name="search" /><span class="sr-only">搜索</span></button>
+        <button type="submit" :aria-label="searchLabel"><UiIcon name="search" /></button>
       </form>
 
       <div class="profile-actions">
@@ -108,12 +110,19 @@ function logout(): void {
           </span>
         </RouterLink>
         <button class="logout-command" type="button" @click="logout">退出</button>
-        <button v-if="hasCampusMembership" class="studio-desktop-more studio-icon-button" type="button" aria-label="校园功能" :aria-expanded="menuOpen" @click="openNavigation"><UiIcon name="more" /></button>
+        <button class="studio-desktop-more studio-icon-button" type="button" aria-label="更多功能" :aria-expanded="menuOpen" @click="openNavigation"><UiIcon name="more" /></button>
       </div>
     </header>
 
     <main class="app-main">
-      <RouterView />
+      <RouterView v-slot="{ Component, route: viewRoute }">
+        <Transition name="route-motion" mode="out-in">
+          <!-- 查询参数与同类详情页参数变化不重建页面，保留既有表单和请求生命周期。 -->
+          <div :key="String(viewRoute.name)" class="route-motion">
+            <component :is="Component" />
+          </div>
+        </Transition>
+      </RouterView>
     </main>
 
     <nav class="studio-mobile-navigation" aria-label="手机主导航">
@@ -128,6 +137,7 @@ function logout(): void {
       <div class="panel-title-row"><h2 id="studio-navigation-title">全部功能</h2><button class="studio-icon-button" type="button" aria-label="关闭导航" @click="closeNavigation"><UiIcon name="close" /></button></div>
       <nav aria-label="全部功能导航">
         <RouterLink v-for="destination in primaryDestinations" :key="destination.to" :to="destination.to" :class="{ 'is-current': isActive(destination.to) }" @click="closeNavigation"><UiIcon :name="destination.icon" />{{ destination.label }}</RouterLink>
+        <RouterLink to="/workflows" @click="closeNavigation"><UiIcon name="workflow" />项目规划编排（高级）</RouterLink>
         <RouterLink v-if="hasCampusMembership" to="/community/governance" @click="closeNavigation">社区治理</RouterLink>
         <RouterLink v-if="hasCampusMembership" to="/campus/classes" @click="closeNavigation">教学班</RouterLink>
         <RouterLink v-if="hasCampusMembership && !isCampusAdmin" to="/campus/submissions" @click="closeNavigation">成果</RouterLink>

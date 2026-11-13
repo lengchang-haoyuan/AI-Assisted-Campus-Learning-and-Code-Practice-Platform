@@ -41,7 +41,6 @@ const edgesModel = computed({
   get: () => props.edges,
   set: (edges: WorkflowCanvasEdge[]) => emit('update:edges', edges),
 })
-const shouldFitViewOnInit = props.nodes.length > 0
 const { fitView, zoomIn, zoomOut } = useVueFlow()
 
 function selectNode(event: NodeMouseEvent): void {
@@ -69,7 +68,7 @@ function fitCanvas(): void {
 }
 
 function initializeCanvas(): void {
-  if (!shouldFitViewOnInit) return
+  if (!props.nodes.length) return
   window.requestAnimationFrame(() => {
     void fitView()
   })

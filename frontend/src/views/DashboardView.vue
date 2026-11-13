@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
       <div class="studio-greeting">
         <p class="studio-today">{{ todayLabel }}</p>
         <h1 id="daily-desk-title">把想法，<br />做成<span>作品。</span></h1>
-        <p class="studio-greeting-copy">从今天的实践开始，积累属于你的成长。</p>
+        <p class="studio-greeting-copy">继续项目实践，或到“我的桌面”安排任务和记录。</p>
       </div>
 
       <article v-if="featuredProject" class="studio-featured">
@@ -178,6 +178,6 @@ onBeforeUnmount(() => {
       <div v-else-if="filteredProjects.length" class="project-list-grid"><ProjectFlipCard v-for="project in filteredProjects.slice(0, 3)" :key="project.id" :project="project" :image-url="getProjectCover(project)" :image-srcset="getProjectCoverSrcset(project)" @edit="editProject" @delete="removeProject" /></div>
       <div v-else class="empty-state"><h3>还没有符合条件的项目</h3><p>创建第一个项目，开始记录技术栈和交付目标。</p><RouterLink class="primary-command" to="/projects">创建项目</RouterLink></div>
     </details>
-    <nav class="studio-quick-links" aria-label="快速入口"><RouterLink to="/projects">项目管理</RouterLink><RouterLink to="/workspace/dashboard">学习桌面</RouterLink><RouterLink to="/profile">个人资料</RouterLink></nav>
+    <nav class="studio-quick-links" aria-label="快速入口"><RouterLink to="/projects">项目管理</RouterLink><RouterLink to="/workspace/dashboard">我的桌面：任务与记录</RouterLink><RouterLink to="/learning">学习系统：课程与计划</RouterLink><RouterLink to="/profile">个人资料</RouterLink></nav>
   </div>
 </template>

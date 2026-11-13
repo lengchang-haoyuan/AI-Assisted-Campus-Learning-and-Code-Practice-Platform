@@ -300,6 +300,11 @@ export function teachingSummary(batch: OfflineBatchDetail): OfflineTopicSummary 
   return batch.schema_version === 'scholarhub-source-2.0' ? batch.topic_summary.teaching : batch.topic_summary
 }
 
+export function latestReturnedCount(teaching: OfflineTopicSummary): number {
+  // 最新版本只有已确认、待评、已退回三种状态。曾被退回的作业可能已经重交。
+  return teaching.cohort_count - teaching.confirmed_count - teaching.pending_latest_count
+}
+
 export function buildOfflineChartData(batch: OfflineBatchDetail): OfflineChartData {
   const r = batch.records_summary
   const t = batch.tasks_summary
@@ -333,10 +338,13 @@ export function buildOfflineChartData(batch: OfflineBatchDetail): OfflineChartDa
       { name: '首次即确认', value: c.first_pass_confirmed_count },
       { name: '修订后确认', value: c.revised_confirmed_count },
       { name: '最新待评', value: c.pending_latest_count },
-      { name: '其他未确认', value: c.cohort_count - c.confirmed_count - c.pending_latest_count },
+      { name: '最新版本已退回', value: latestReturnedCount(c) },
     ],
-    reviewHistogram: ['[0,60)', '[60,240)', '[240,1440)', '[1440,+inf)'].map(name => ({
-      name, value: c.first_review_histogram[name] ?? 0,
+    reviewHistogram: [
+      ['[0,60)', '不足 1 小时'], ['[60,240)', '1 至不足 4 小时'],
+      ['[240,1440)', '4 至不足 24 小时'], ['[1440,+inf)', '24 小时及以上'],
+    ].map(([bucket, name]) => ({
+      name, value: c.first_review_histogram[bucket] ?? 0,
     })),
   }
 }
@@ -367,7 +375,8 @@ export function buildProcessInsights(batch: OfflineBatchDetail): ProcessInsight[
       evidence: c.cohort_count === 0 ? '本周期没有首次提交群组，修订比例无样本。'
         : `${c.cohort_count}个首次提交群组中，${c.revised_count}个有修订；其中${c.revised_confirmed_count}个修订后获教师确认。`,
       boundary: `按V1业务日归组，截至同一快照；修订后确认样本为${c.revised_confirmed_count}/${c.revised_count}，不能据此判断修订带来能力提升。`,
-      action: c.pending_latest_count > 0 ? '查看待评提交的反馈与当前版本，确认是否需要补充材料。' : '保留已确认版本与反馈，继续按具体任务要求记录实践。',
+      action: latestReturnedCount(c) > 0 ? '先查看最新退回版本的教师意见，再决定如何修改和重交。'
+        : c.pending_latest_count > 0 ? '等待教师评阅最新版本。' : '结合已收到的反馈安排下一次练习。',
     },
     {
       id: 'first_pass_counterexample', title: '首次确认的反例', condition: 'first_pass_confirmed_count > 0',

@@ -1,0 +1,67 @@
+/* 工作区的动效只表达导航、选择与按压，不改变数据和布局口径。 */
+.campus-studio {
+  --motion-arrive: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-feedback: 140ms;
+}
+
+.route-motion { min-width: 0; }
+.route-motion-enter-active {
+  transition: opacity 260ms ease, transform 320ms var(--motion-arrive);
+}
+.route-motion-leave-active {
+  transition: opacity 100ms ease;
+  pointer-events: none;
+}
+.route-motion-enter-from { opacity: 0; transform: translateY(8px); }
+.route-motion-leave-to { opacity: 0; }
+
+.liquid-tabs__indicator {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 999px;
+  background: var(--mint);
+  transform-origin: left center;
+}
+.liquid-tabs.has-indicator .liquid-tabs__item::before { display: none; }
+.liquid-tabs.has-indicator .liquid-tabs__item.is-active { transform: none; }
+.liquid-tabs.has-indicator .liquid-tabs__item { transition: color 160ms ease; }
+
+.campus-studio :is(.primary-command, .secondary-command, .danger-command, .studio-icon-button) {
+  transition: transform var(--motion-feedback) var(--motion-arrive), background-color 160ms ease, border-color 160ms ease;
+}
+.campus-studio :is(.primary-command, .secondary-command, .danger-command, .studio-icon-button):not(:disabled):active {
+  transform: scale(0.97);
+  box-shadow: none;
+}
+.campus-studio :is(.project-flip-card, .community-card) {
+  transition: transform 300ms var(--motion-arrive), border-color 200ms ease;
+}
+.campus-studio :is(.project-flip-card__cover, .community-card__cover) {
+  transition: transform 420ms var(--motion-arrive);
+}
+@media (hover: hover) and (pointer: fine) {
+  .campus-studio :is(.project-flip-card, .community-card):hover {
+    transform: translateY(-3px);
+    border-color: var(--muted);
+  }
+  .campus-studio .project-flip-card:hover .project-flip-card__cover,
+  .campus-studio .community-card:hover .community-card__cover { transform: scale(1.025); }
+}
+
+.studio-navigation-dialog[open] { animation: navigation-arrive 280ms var(--motion-arrive); }
+.studio-navigation-dialog[open]::backdrop { animation: navigation-backdrop 180ms ease; }
+@keyframes navigation-arrive {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes navigation-backdrop { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .route-motion-enter-active, .route-motion-leave-active { transition: none; }
+  .route-motion-enter-from, .route-motion-leave-to { opacity: 1; transform: none; }
+  .campus-studio :is(.project-flip-card, .community-card):hover,
+  .campus-studio .project-flip-card:hover .project-flip-card__cover,
+  .campus-studio .community-card:hover .community-card__cover,
+  .campus-studio :is(.primary-command, .secondary-command, .danger-command, .studio-icon-button):not(:disabled):active { transform: none; }
+  .studio-navigation-dialog[open], .studio-navigation-dialog[open]::backdrop { animation: none; }
+}

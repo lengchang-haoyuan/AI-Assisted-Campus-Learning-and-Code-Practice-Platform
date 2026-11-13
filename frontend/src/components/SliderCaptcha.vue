@@ -4,9 +4,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createSliderChallenge, verifySlider } from '@/api/auth'
 import { getApiErrorMessage } from '@/api/errors'
 
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; validationMessage?: string }>()
 const token = defineModel<string | null>({ required: true })
 const track = ref<HTMLDivElement | null>(null)
+const thumb = ref<HTMLButtonElement | null>(null)
+const refreshButton = ref<HTMLButtonElement | null>(null)
 const progress = ref(0)
 const travel = ref(0)
 const state = ref<'loading' | 'ready' | 'verifying' | 'verified' | 'error'>('loading')
@@ -20,6 +22,7 @@ let expiryTimer: ReturnType<typeof setTimeout> | undefined
 let resizeObserver: ResizeObserver | undefined
 
 const available = computed(() => state.value === 'ready' && !props.disabled)
+const feedback = computed(() => errorMessage.value || (!token.value ? props.validationMessage : ''))
 const label = computed(() => {
   if (state.value === 'loading') return '正在准备验证'
   if (state.value === 'verifying') return '正在验证'
@@ -27,6 +30,10 @@ const label = computed(() => {
   if (state.value === 'error') return '请刷新后重新验证'
   return progress.value >= 98 ? '松开完成验证' : '向右拖动滑块完成验证'
 })
+
+function focus(): void {
+  (available.value ? thumb.value : refreshButton.value)?.focus()
+}
 
 function expireAfter(seconds: number): void {
   clearTimeout(expiryTimer)
@@ -148,7 +155,7 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
 
-defineExpose({ reset })
+defineExpose({ reset, focus })
 </script>
 
 <template>
@@ -156,6 +163,7 @@ defineExpose({ reset })
     <div class="slider-captcha__heading">
       <span id="slider-title">滑块验证</span>
       <button
+        ref="refreshButton"
         class="slider-captcha__refresh"
         type="button"
         :disabled="disabled || state === 'loading' || state === 'verifying'"
@@ -166,11 +174,13 @@ defineExpose({ reset })
       <span class="slider-captcha__fill" :style="{ transform: `scaleX(${progress / 100})` }" />
       <span class="slider-captcha__label" role="status" aria-live="polite">{{ label }}</span>
       <button
+        ref="thumb"
         class="slider-captcha__thumb"
         type="button"
         role="slider"
         aria-labelledby="slider-title"
-        aria-describedby="slider-instructions"
+        :aria-describedby="feedback ? 'slider-instructions slider-feedback' : 'slider-instructions'"
+        :aria-invalid="Boolean(feedback)"
         :aria-valuemin="0"
         :aria-valuemax="100"
         :aria-valuenow="Math.round(progress)"
@@ -187,14 +197,14 @@ defineExpose({ reset })
       ><span :class="state === 'verified' ? 'slider-check' : 'slider-arrow'" aria-hidden="true" /></button>
     </div>
     <span id="slider-instructions" class="sr-only">向右拖动到底；也可以用方向键或 End 调整滑块，再按 Enter 完成验证。</span>
-    <p v-if="errorMessage" class="slider-captcha__error" role="alert">{{ errorMessage }}</p>
+    <p id="slider-feedback" class="slider-captcha__error" role="alert">{{ feedback }}</p>
   </div>
 </template>
 
 <style scoped>
 .slider-captcha { min-width: 0; }
 .slider-captcha__heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; font-size: 13px; font-weight: 700; }
-.slider-captcha__refresh { min-height: 24px; border: 0; padding: 0 2px; color: var(--blue); background: transparent; cursor: pointer; font-size: 12px; }
+.slider-captcha__refresh { min-width: 44px; min-height: 44px; border: 0; padding: 4px 8px; color: var(--blue); background: transparent; cursor: pointer; font-size: 12px; }
 .slider-captcha__track { position: relative; height: 54px; border-radius: 6px; background: #eef3f2; box-shadow: inset 0 0 0 1px #d8e2df; overflow: hidden; user-select: none; }
 .slider-captcha__fill { position: absolute; inset: 0; background: #bfe9d8; transform-origin: left; transition: transform 260ms ease, background-color 200ms; }
 .slider-captcha__label { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 52px; font-size: 12px; color: #405c51; white-space: nowrap; pointer-events: none; }
@@ -208,7 +218,7 @@ defineExpose({ reset })
 .is-dragging .slider-captcha__thumb, .is-dragging .slider-captcha__fill { transition: none; }
 .is-verified .slider-captcha__thumb { background: var(--mint-strong); color: #fff; border-radius: 50%; }
 .is-verified .slider-captcha__label { color: #175c46; font-weight: 700; }
-.slider-captcha__error { margin: 8px 0 0; color: var(--danger); font-size: 12px; line-height: 1.5; }
+.slider-captcha__error { min-height: 18px; margin: 8px 0 0; color: var(--danger); font-size: 12px; line-height: 1.5; }
 .is-error .slider-captcha__track { box-shadow: inset 0 0 0 1px #ce8d91; }
 @media (prefers-reduced-motion: reduce) {
   .slider-captcha__fill, .slider-captcha__thumb { transition: background-color 100ms; }

@@ -14,7 +14,7 @@ function time(value: string): string { return new Date(value).toLocaleString('zh
     <section><h3>AI 辅助建议 <span v-if="fake" class="practice-source">Fake 工程演示</span></h3>
       <template v-if="attempt.feedback.ai_static_review">
         <p>{{ attempt.feedback.ai_static_review.review.summary }}</p>
-        <p class="muted-copy">来源：本次提交 · 请求 #{{ attempt.feedback.ai_static_review.ai_request_id }}。以下是模型建议，供自行核对。</p>
+        <p class="muted-copy">来源：提交 {{ attempt.attempt_no }} · {{ attempt.is_current ? '当前版本' : '历史版本，仅供回顾' }} · 请求 #{{ attempt.feedback.ai_static_review.ai_request_id }}。以下是模型建议，供自行核对。</p>
         <details v-for="item in attempt.feedback.ai_static_review.review.criteria" :key="item.criterion_id" :open="item.verdict !== 'pass'">
           <summary>{{ template.criteria.find(entry => entry.criterion_id === item.criterion_id)?.name ?? item.criterion_id }} · {{ item.verdict === 'fail' ? '建议核对' : item.verdict === 'unknown' ? '信息不足' : '暂无新增问题线索' }}</summary>
           <p>{{ item.reason }}</p><pre v-if="item.evidence_span" tabindex="0" aria-label="建议引用的代码">{{ item.evidence_span }}</pre>

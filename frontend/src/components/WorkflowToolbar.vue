@@ -23,7 +23,8 @@ const emit = defineEmits<{
 
 <template>
   <header class="workflow-toolbar">
-    <RouterLink class="text-command" to="/workflows">返回工作流</RouterLink>
+    <h1 class="sr-only">工作流编辑器：{{ name }}</h1>
+    <RouterLink class="text-command" to="/workflows">返回项目规划</RouterLink>
     <label class="workflow-toolbar__name">
       <span class="sr-only">工作流名称</span>
       <input
@@ -39,6 +40,7 @@ const emit = defineEmits<{
     <span class="workflow-save-state" :class="{ 'is-dirty': dirty }">
       {{ dirty ? '有未保存修改' : '已保存' }}
     </span>
+    <a class="text-command" href="#workflow-execution-title">查看运行结果</a>
     <button
       class="secondary-command"
       type="button"

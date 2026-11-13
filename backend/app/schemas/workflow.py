@@ -366,6 +366,9 @@ class WorkflowRunResponse(BaseModel):
     workflow_id: int
     status: WorkflowRunStatus
     context_version: int
+    planning_mode: str | None = None
+    workflow_version: int | None = None
+    adopted: bool = False
     error: WorkflowRunErrorResponse | None
     nodes: list[WorkflowRunNodeResponse]
     started_at: datetime | None

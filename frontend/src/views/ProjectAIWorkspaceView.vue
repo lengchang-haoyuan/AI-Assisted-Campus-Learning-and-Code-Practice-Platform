@@ -519,12 +519,12 @@ onBeforeUnmount(() => {
           <h1>{{ project.name }} · 项目准备</h1>
           <p>保存目标、材料和已定技术，再进入固定模板实践。</p>
         </div>
-        <RouterLink class="secondary-command" to="/workflows">高级工作流与历史</RouterLink>
+        <RouterLink class="secondary-command" to="/workflows">项目规划编排（高级）</RouterLink>
       </header>
 
       <section class="ai-template-preview" aria-labelledby="template-title">
-        <div><p class="page-kicker">固定实践 · {{ PRACTICE_TEMPLATE.version }}</p><h2 id="template-title">{{ PRACTICE_TEMPLATE.title }}</h2><p>编写 <code>{{ PRACTICE_TEMPLATE.signature }}</code>。输入为含 <code>record_id</code>、<code>duration_minutes</code> 的 CSV；逐行处理，不去重。</p><p>正整数记录编号；分钟留空为未知，非空为 0–1440 整数，已知零单独计数。缺少必需表头应抛出 ValueError。</p><p>提交函数代码，可选填写自测声明和输出 JSON。固定输出仅作声明值参考；首次提交即可由本人审阅结束。</p></div>
-        <div class="ai-template-start"><RouterLink v-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入步骤式实践</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
+        <div><p class="page-kicker">固定示例练习 · {{ PRACTICE_TEMPLATE.version }}</p><h2 id="template-title">{{ PRACTICE_TEMPLATE.title }}</h2><p>所有项目使用同一道 Python CSV 示例题，不会根据项目自动生成练习。</p><p>编写 <code>{{ PRACTICE_TEMPLATE.signature }}</code>。输入为含 <code>record_id</code>、<code>duration_minutes</code> 的 CSV；逐行处理，不去重。</p><p>正整数记录编号；分钟留空为未知，非空为 0–1440 整数，已知零单独计数。缺少必需表头应抛出 ValueError。</p><p>提交函数代码，可选填写自测声明和输出 JSON。固定输出仅作声明值参考；首次提交即可由本人审阅结束。</p></div>
+        <div class="ai-template-start"><RouterLink v-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入示例练习</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
       </section>
 
       <section class="ai-context-panel" aria-labelledby="context-title">

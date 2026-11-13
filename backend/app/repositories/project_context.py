@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.project import Project
-from app.models.workflow import Workflow, WorkflowNode, WorkflowEdge
+from app.models.workflow import Workflow, WorkflowNode, WorkflowEdge, WorkflowRun
+from app.models.ai import AIRequest
 
 
 class ProjectContextPersistenceError(Exception):
@@ -72,6 +73,16 @@ class ProjectContextRepository:
                 WorkflowNode.workflow_id == workflow_id,
             )
         )
+        return self._session.scalar(statement)
+
+    def get_run(self, workflow_id: int, run_id: int, *, for_update: bool = False) -> WorkflowRun | None:
+        statement = (select(WorkflowRun).where(WorkflowRun.id == run_id,
+            WorkflowRun.workflow_id == workflow_id)
+            .options(joinedload(WorkflowRun.workflow),
+                selectinload(WorkflowRun.ai_requests).joinedload(AIRequest.result))
+            .execution_options(populate_existing=True))
+        if for_update:
+            statement = statement.with_for_update()
         return self._session.scalar(statement)
 
     def save(self, project: Project) -> Project:

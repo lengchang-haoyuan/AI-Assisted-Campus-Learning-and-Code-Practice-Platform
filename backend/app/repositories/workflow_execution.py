@@ -9,6 +9,7 @@ from app.context.context_schema import CORE_PROJECT_FIELD_MAP
 from app.context.context_manager import ContextManager, ContextNode, ContextEdge, InvalidContextPolicyError
 from app.context.project_context import InvalidProjectContextError, ProjectContext
 from app.models.ai import AIRequest, AIResult
+from app.workflow.planning import PLANNING_MODE
 from app.models.enums import (
     AIRequestStatus,
     WorkflowNodeStatus,
@@ -67,7 +68,7 @@ class WorkflowExecutionRepository:
                 raise WorkflowGraphVersionError
             try:
                 persisted_context = ProjectContext.from_storage(project.context_data)
-                snapshot = ProjectContext.from_storage(context_snapshot)
+                snapshot = ProjectContext.from_storage({k: v for k, v in context_snapshot.items() if k != "planning"})
             except InvalidProjectContextError as exc:
                 raise WorkflowExecutionVersionError from exc
             if persisted_context.version != snapshot.version:
@@ -214,6 +215,7 @@ class WorkflowExecutionRepository:
                 run, workflow, project = self._lock_run(run_id)
                 if workflow.version != expected_workflow_version:
                     raise WorkflowGraphVersionError
+                candidate_mode = (run.context_snapshot or {}).get("planning", {}).get("mode") == PLANNING_MODE
                 workflows = ProjectContextRepository(self._session).lock_workflow_graphs(project)
                 project_nodes = [n for graph in workflows for n in graph.nodes]
                 project_edges = [e for graph in workflows for e in graph.edges]
@@ -221,7 +223,7 @@ class WorkflowExecutionRepository:
                     [ContextNode(n.id, n.node_type, n.config) for n in project_nodes],
                     [ContextEdge(e.source_node_id, e.target_node_id) for e in project_edges],
                     changed_fields, source_node_id=node_id,
-                ) if changed_fields else frozenset()
+                ) if changed_fields and not candidate_mode else frozenset()
                 locked_nodes = list(
                     self._session.scalars(
                         select(WorkflowNode)
@@ -253,11 +255,12 @@ class WorkflowExecutionRepository:
             if persisted_context.version != expected_context_version:
                 raise WorkflowExecutionVersionError
 
-            project.context_data = context.to_storage()
-            context_values = context.values.model_dump(mode="python")
-            for context_field, project_field in CORE_PROJECT_FIELD_MAP.items():
-                if context_field in changed_fields:
-                    setattr(project, project_field, context_values[context_field])
+            if not candidate_mode:
+                project.context_data = context.to_storage()
+                context_values = context.values.model_dump(mode="python")
+                for context_field, project_field in CORE_PROJECT_FIELD_MAP.items():
+                    if context_field in changed_fields:
+                        setattr(project, project_field, context_values[context_field])
 
             for stale_node in locked_nodes:
                 if (stale_node.id != node_id and stale_node.id in stale_node_ids
@@ -269,7 +272,7 @@ class WorkflowExecutionRepository:
                     graph.status = WorkflowStatus.STALE
 
             node.status = WorkflowNodeStatus.SUCCESS
-            node.context_version = context.version
+            node.context_version = expected_context_version if candidate_mode else context.version
             node.output_data = {
                 "run_id": run_id,
                 "request_id": request_id,

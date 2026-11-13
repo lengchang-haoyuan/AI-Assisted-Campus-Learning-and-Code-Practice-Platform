@@ -170,6 +170,17 @@ class PracticeSubmissionTests(unittest.TestCase):
         self.provider.review_outcomes.append(review_draft(overall=outcome))
         return run_action(self.service, item, "review", attempt_id=self.latest(item).id, **changes)
 
+    def test_practice_can_complete_without_any_model_call(self):
+        item = create_session(self.service)
+        item = run_action(self.service, item, "confirm")
+        self.assertEqual(item["current_step_key"], "implement")
+        self.assertEqual(item["status"], "waiting_submission")
+        item = submit(self.service, item, declared_output={}, self_statement=None)
+        item = run_action(self.service, item, "confirm", attempt_id=self.latest(item).id)
+        self.assertEqual(item["status"], "completed")
+        self.assertIsNone(item["current_attempt"]["feedback"]["personal_confirmation"]["ai_request_id"])
+        self.assertEqual(self.provider.requests, [])
+
     def test_submission_can_end_without_suggestions_or_output_match_for_any_self_statement(self):
         for statement in (True, False, None):
             with self.subTest(statement=statement):

@@ -9,6 +9,7 @@ from app.api.presenters import (
     to_project_context_response,
 )
 from app.schemas.project_context import (
+    PlanningAdoptRequest,
     NodeContextReadRequest,
     NodeContextResponse,
     NodeContextWriteRequest,
@@ -123,3 +124,12 @@ def write_workflow_node_context(
             ),
         )
     )
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/adopt",
+    response_model=ProjectContextMutationResponse, summary="采纳已完成规划运行的所选候选字段")
+def adopt_planning(workflow_id: ResourceId, run_id: ResourceId,
+                   payload: PlanningAdoptRequest, current_user: CurrentUser,
+                   service: ProjectContextServiceDependency) -> ProjectContextMutationResponse:
+    return to_project_context_mutation_response(
+        service.adopt_planning(workflow_id, run_id, current_user.id, payload))

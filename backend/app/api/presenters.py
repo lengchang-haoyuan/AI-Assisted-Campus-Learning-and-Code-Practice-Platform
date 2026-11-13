@@ -639,6 +639,9 @@ def to_workflow_run_response(run: WorkflowRunData) -> WorkflowRunResponse:
         workflow_id=run.workflow_id,
         status=run.status,
         context_version=run.context_version,
+        planning_mode=run.planning_mode,
+        workflow_version=run.workflow_version,
+        adopted=run.adopted,
         error=(
             WorkflowRunErrorResponse(code=run.error.code, message=run.error.message)
             if run.error is not None

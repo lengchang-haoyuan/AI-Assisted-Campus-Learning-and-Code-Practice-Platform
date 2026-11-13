@@ -50,3 +50,9 @@
   .practice-status { align-self: start; }
 }
 @media (prefers-reduced-motion: reduce) { .practice-page *, .practice-page *::before, .practice-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.practice-attempt-timeline { padding-left: 24px; }
+.practice-attempt-timeline li { padding: 8px 0; }
+.practice-attempt-timeline small { display: block; margin-top: 6px; color: var(--muted); }
+.practice-attempt-timeline p { margin: 6px 0; }
+.practice-attempt-timeline [aria-current="true"] { font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }

@@ -346,7 +346,7 @@ class PracticeService:
             item.status = Status.CANCELLED
         elif action == "confirm":
             if item.current_step_key == "understand":
-                if item.status != Status.WAITING_CONFIRMATION:
+                if item.status not in (Status.READY, Status.WAITING_CONFIRMATION):
                     raise ConflictError("当前没有可确认的理解步骤")
                 item.current_step_key = "implement"
                 item.status = Status.WAITING_SUBMISSION

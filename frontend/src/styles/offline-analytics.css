@@ -3,12 +3,14 @@
 .offline-tabs a { color: var(--muted, #5c7067); padding: 12px 0; text-decoration: none; border-bottom: 2px solid transparent; }
 .offline-tabs a[aria-current='page'] { color: var(--ink, #153c2d); border-bottom-color: currentColor; font-weight: 700; }
 .offline-heading { margin: 0 0 28px; }
-.offline-heading h1 { font-size: clamp(30px, 4vw, 44px); margin: 0 0 12px; line-height: 1.2; letter-spacing: -.025em; }
+.offline-heading h1 { font-size: 32px; margin: 0 0 12px; line-height: 1.2; letter-spacing: -.025em; }
 .offline-heading p { max-width: 68ch; margin: 0 0 12px; line-height: 1.8; }
 .offline-next-step { color: var(--mint-strong, #155b42); text-underline-offset: 5px; }
 .offline-controls { background: var(--paper, #f9faf5); border: 1px solid var(--line, #cfdfd5); border-radius: 12px; padding: 22px; margin-bottom: 24px; }
 .offline-controls__selection, .offline-controls__dates { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
-.offline-controls__dates { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line, #cfdfd5); }
+.offline-controls__dates { padding-top: 12px; }
+.offline-page .offline-period-filter { margin-top: 16px; border-top: 1px solid var(--line, #cfdfd5); }
+.offline-page .offline-period-filter > summary { min-height: 44px; padding: 12px 0 0; }
 .offline-page label { display: grid; gap: 7px; font-size: 13px; font-weight: 700; }
 .offline-batch-field { flex: 1 1 320px; min-width: 0; }
 .offline-page input, .offline-page select { min-height: 44px; max-width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid #a9c2b3; border-radius: 4px; background: #fff; color: var(--ink, #153c2d); font: inherit; font-size: 14px; caret-color: #155b42; }
@@ -24,7 +26,7 @@
 .offline-alert { display: flex; align-items: center; justify-content: space-between; gap: 18px; border: 1px solid #d5afb3; background: #fff0f1; color: #7f2931; border-radius: 8px; padding: 16px 20px; margin: 18px 0; }
 .offline-alert p { margin: 6px 0 0; line-height: 1.6; }
 .offline-status { color: var(--muted, #5c7067); margin: 18px 0; }
-.offline-empty { padding: 34px 4px 46px; max-width: 68ch; }
+.offline-empty { padding: 12px 4px 24px; max-width: 68ch; }
 .offline-empty h2 { margin: 0 0 14px; font-size: 23px; }
 .offline-empty p { line-height: 1.8; margin: 0 0 10px; }
 .offline-empty a { display: inline-block; color: #155b42; padding-top: 8px; text-underline-offset: 4px; }

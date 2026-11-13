@@ -112,7 +112,7 @@ export const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
   draft: '草稿',
   ready: '就绪',
   running: '运行中',
-  completed: '已完成',
+  completed: 'AI 运行完成',
   failed: '失败',
   stale: '待更新',
 }

@@ -44,7 +44,7 @@ const statusHasData = computed(() => analyticsStore.projects?.statuses.some(
 const technologyHasData = computed(() => (currentTechnology.value?.items.length ?? 0) > 0)
 
 const trendOption = computed<EChartsCoreOption>(() => ({
-  animationDuration: 520,
+  animationDuration: 300,
   color: ['#153c2d', '#548a72', '#8b6838'],
   aria: { enabled: true, decal: { show: true } },
   tooltip: { trigger: 'axis' },
@@ -74,21 +74,21 @@ const trendOption = computed<EChartsCoreOption>(() => ({
     {
       name: '访问人数',
       type: 'line',
-      smooth: 0.3,
+      smooth: false,
       symbolSize: 7,
       data: analyticsStore.trend?.items.map((item) => item.visitors) ?? [],
     },
     {
       name: '完成任务人数',
       type: 'line',
-      smooth: 0.3,
+      smooth: false,
       symbolSize: 7,
       data: analyticsStore.trend?.items.map((item) => item.completed_task_users) ?? [],
     },
     {
       name: '社区互动',
       type: 'line',
-      smooth: 0.3,
+      smooth: false,
       symbolSize: 7,
       data: analyticsStore.trend?.items.map((item) => item.community_interactions) ?? [],
     },
@@ -96,7 +96,7 @@ const trendOption = computed<EChartsCoreOption>(() => ({
 }))
 
 const projectTrendOption = computed<EChartsCoreOption>(() => ({
-  animationDuration: 520,
+  animationDuration: 300,
   color: ['#153c2d', '#548a72', '#8b6838'],
   aria: { enabled: true, decal: { show: true } },
   tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
@@ -144,7 +144,7 @@ const projectTrendOption = computed<EChartsCoreOption>(() => ({
 }))
 
 const statusOption = computed<EChartsCoreOption>(() => ({
-  animationDuration: 520,
+  animationDuration: 300,
   color: ['#a0aba5', '#548a72', '#d9ed86', '#8b6838', '#737b69'],
   aria: { enabled: true, decal: { show: true } },
   tooltip: { trigger: 'item' },
@@ -169,7 +169,7 @@ const statusOption = computed<EChartsCoreOption>(() => ({
 }))
 
 const technologyOption = computed<EChartsCoreOption>(() => ({
-  animationDuration: 520,
+  animationDuration: 300,
   color: ['#153c2d'],
   aria: { enabled: true, decal: { show: true } },
   tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
@@ -191,7 +191,7 @@ const technologyOption = computed<EChartsCoreOption>(() => ({
     type: 'category',
     inverse: true,
     data: currentTechnology.value?.items.map((item) => item.name) ?? [],
-    axisLabel: { color: '#153c2d', width: 120, overflow: 'truncate' },
+    axisLabel: { color: '#153c2d', width: 140, overflow: 'break', lineHeight: 14 },
     axisLine: { lineStyle: { color: '#cfdfd5' } },
   },
   series: [
@@ -277,7 +277,7 @@ onMounted(() => {
     <header class="analytics-header">
       <div>
         <h1>学习与社区数据</h1>
-        <p>统计口径来自数据库 UTC 时间，按当前浏览器时区展示；图表不会补造历史活动。</p>
+        <details class="analytics-method"><summary>统计口径</summary><p>统计口径来自数据库 UTC 时间，按当前浏览器时区展示；图表不会补造历史活动。</p></details>
       </div>
       <LiquidTabs
         v-model="rangeValue"
@@ -320,7 +320,7 @@ onMounted(() => {
         <article>
           <NumberRoller :value="analyticsStore.today.community_interactions" />
           <strong>社区互动</strong>
-          <small>浏览、评论、点赞与收藏</small>
+          <small>浏览 · 评论 · 点赞 · 收藏</small>
         </article>
         <article>
           <NumberRoller :value="`${analyticsStore.projects.average_progress}%`" />
@@ -330,7 +330,7 @@ onMounted(() => {
       </section>
 
       <div class="analytics-chart-grid">
-        <section class="analytics-figure analytics-figure--wide analytics-figure--trend">
+        <section class="analytics-figure analytics-figure--wide analytics-figure--trend" :class="{ 'is-empty': !trendHasData }">
           <div class="analytics-figure__heading">
             <div><h2>学习与社区活跃趋势</h2><p>人数按天去重，社区互动按事件计数。</p></div>
             <span>{{ analyticsStore.trend.start_date }} 至 {{ analyticsStore.trend.end_date }}</span>
@@ -343,7 +343,7 @@ onMounted(() => {
           />
         </section>
 
-        <section class="analytics-figure analytics-tech-figure">
+        <section class="analytics-figure analytics-tech-figure" :class="{ 'is-empty': !technologyHasData }" :style="{ '--technology-chart-height': `${Math.max(228, (currentTechnology?.items.length ?? 0) * 32)}px` }">
           <div class="analytics-figure__heading">
             <div><h2>技术栈使用情况</h2><p>按已填写技术字段聚合，不把空值计入比例。</p></div>
           </div>
@@ -362,7 +362,7 @@ onMounted(() => {
           />
         </section>
 
-        <section class="analytics-figure analytics-figure--status">
+        <section class="analytics-figure analytics-figure--status" :class="{ 'is-empty': !statusHasData }">
           <div class="analytics-figure__heading">
             <div><h2>项目状态分布</h2><p>当前项目的状态与数量。</p></div>
           </div>
@@ -377,7 +377,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section class="analytics-figure analytics-figure--wide analytics-figure--projects">
+        <section class="analytics-figure analytics-figure--wide analytics-figure--projects" :class="{ 'is-empty': !projectTrendHasData }">
           <div class="analytics-figure__heading">
             <div><h2>项目变化趋势</h2><p>按实际记录统计每日新建、完成与发布。</p></div>
           </div>
