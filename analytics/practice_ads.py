@@ -34,11 +34,15 @@ def collect_practice(spark, manifest):
         if len(item["advice"]) > 600:
             raise ValueError("practice_advice_bound_exceeded")
         facts.setdefault(str(owner), []).append(item)
+    by_template = {}
+    for row in spark.table("ads_practice_templates").orderBy("template_id", "template_version").collect():
+        group = row.asDict()
+        by_template.setdefault(str(group.pop("owner_user_id")), []).append(group)
     result = {}
     for row in spark.table("ads_practice_summary").collect():
         item = row.asDict()
         owner = str(item.pop("owner_user_id"))
-        item.update(semantics="advisory_process", cohort_rule=COHORT_RULE,
+        item.update(by_template=by_template.get(owner, []), semantics="advisory_process", cohort_rule=COHORT_RULE,
             observed_event_coverage_start=manifest.get("observed_event_coverage_start"),
             coverage_basis="first_retained_owner_event", sessions=facts.get(owner, []))
         result[owner] = item

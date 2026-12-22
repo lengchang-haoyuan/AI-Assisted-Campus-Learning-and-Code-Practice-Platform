@@ -42,11 +42,6 @@ from app.repositories.learning_report import LearningReportRepository
 from app.services.campus import CampusService
 from app.services.learning_report import LearningReportService
 from scripts.verify_agents import ANALYSIS_RESULT, PROMPT_RESULT
-from scripts.verify_workflow_engine import (
-    architecture_result,
-    requirements_result,
-    tech_stack_result,
-)
 
 
 class IntegrationProvider(AIProvider):
@@ -54,16 +49,9 @@ class IntegrationProvider(AIProvider):
         self.report_mode = "wrong"
         self.report_source = None
         self.on_report = None
-        self.fail_next_workflow = False
         self.results = [
             ANALYSIS_RESULT,
             PROMPT_RESULT,
-            requirements_result(),
-            tech_stack_result("Python"),
-            architecture_result("FastAPI"),
-            requirements_result(),
-            tech_stack_result("Java"),
-            architecture_result("Spring Boot"),
         ]
 
     @property
@@ -110,9 +98,6 @@ class IntegrationProvider(AIProvider):
             if self.report_mode == "invalid":
                 output = "not-json"
         else:
-            if self.fail_next_workflow:
-                self.fail_next_workflow = False
-                raise AIClientError("L4 controlled failure", category=AIFailureCategory.NETWORK)
             output = self.results.pop(0)
         return AIProviderResult(
             provider=self.name,
@@ -259,27 +244,6 @@ def verify(application: FastAPI, user_ids: list[int], suffix: str, provider: Int
     assert context["values"]["language"] == "Python" and not context["is_stale"]
     call("GET", project_path + "/context", 403, headers=other)
 
-    workflow = call("POST", "/workflows", 201, headers=owner, json={
-        "project_id": project["id"], "name": "需求到架构的三节点验收",
-    })
-    workflow_path = f"/workflows/{workflow['id']}"
-    node_types = ("requirements_analysis", "tech_stack_analysis", "architecture_design")
-    graph_input = {
-        "version": workflow["version"],
-        "nodes": [{"node_key": f"node{index}", "node_type": kind, "name": kind,
-                   "position_x": index * 280, "position_y": 80, "config": {}}
-                  for index, kind in enumerate(node_types)],
-        "edges": [{"source_node_key": f"node{index}", "target_node_key": f"node{index + 1}"}
-                  for index in range(2)],
-    }
-    graph = call("PUT", workflow_path + "/graph", headers=owner, json=graph_input)
-    restored = call("GET", workflow_path + "/graph", headers=owner)
-    assert len(restored["nodes"]) == 3 and len(restored["edges"]) == 2
-    assert restored["nodes"][1]["position_x"] == 280
-    call("PUT", workflow_path + "/graph", 409, headers=owner, json=graph_input)
-    cycle = {**graph_input, "version": graph["workflow"]["version"],
-             "edges": graph_input["edges"] + [{"source_node_key": "node2", "target_node_key": "node0"}]}
-    call("PUT", workflow_path + "/graph", 409, headers=owner, json=cycle)
     for endpoint, input_data in (
         ("project-analysis", {"focus": "校园学习项目的分层实现"}),
         ("prompt", {"task": "实现学习记录页面", "environment": "Windows 本地开发",
@@ -294,38 +258,14 @@ def verify(application: FastAPI, user_ids: list[int], suffix: str, provider: Int
         assert saved["result"] == result["result"]
         call("GET", f"/agents/results/{result['request_id']}", 404, headers=other)
     agent_request_id = result["request_id"]
-    run = call("POST", workflow_path + "/run", 201, headers=owner,
-               json={"expected_version": graph["workflow"]["version"]})
-    assert run["status"] == "completed" and len(run["nodes"]) == 3
-    graph = call("GET", workflow_path + "/graph", headers=owner)
-    call("POST", workflow_path + "/run", 409, headers=owner,
-         json={"expected_version": graph["workflow"]["version"]})
     context = call("GET", project_path + "/context", headers=owner)
     changed = call("PUT", project_path + "/context", headers=owner, json={
         "expected_version": context["version"],
         "values": {"language": "Java", "framework": "Spring Boot", "backend": "Spring Boot"},
     })
-    assert changed["stale_node_ids"]
-    graph = call("GET", workflow_path + "/graph", headers=owner)
-    assert any(node["node_type"] == "architecture_design" and node["status"] == "stale"
-               for node in graph["nodes"])
-    rerun = call("POST", workflow_path + "/run", 201, headers=owner,
-                 json={"expected_version": graph["workflow"]["version"], "mode": "all"})
-    assert rerun["status"] == "completed"
-    assert call("GET", workflow_path + f"/runs/{rerun['id']}", headers=owner)["status"] == "completed"
-    provider.fail_next_workflow = True
-    graph = call("GET", workflow_path + "/graph", headers=owner)
-    failed_run = call("POST", workflow_path + "/run", 201, headers=owner,
-                      json={"expected_version": graph["workflow"]["version"], "mode": "all"})
-    assert failed_run["status"] == "failed"
-    assert call("GET", workflow_path + f"/runs/{failed_run['id']}", headers=owner)["status"] == "failed"
-    provider.results.extend([requirements_result(), tech_stack_result("Java"), architecture_result("Spring Boot")])
-    graph = call("GET", workflow_path + "/graph", headers=owner)
-    recovered = call("POST", workflow_path + "/run", 201, headers=owner,
-                     json={"expected_version": graph["workflow"]["version"]})
-    assert recovered["status"] == "completed"
-    call("GET", workflow_path + f"/runs/{recovered['id']}", 403, headers=other)
-    print("L4 认证、校园邀请、Project、Workflow、Context、Agent、受控失败与续跑通过")
+
+    assert not changed["stale_node_ids"] and changed["context"]["values"]["language"] == "Java"
+    print("L4 认证、校园邀请、项目资料与 AI 辅导通过")
 
     course = call("POST", "/courses", 201, headers=owner, json={"name": f"软件工程 {suffix}"})
     plan = call("POST", "/learning/plans", 201, headers=owner, json={
@@ -440,7 +380,7 @@ def verify(application: FastAPI, user_ids: list[int], suffix: str, provider: Int
     print("L4 社区申请、管理员审核、公开快照与互动通过")
     learning = verify_learning_constraints(call, owner, other, user_ids[0], project["id"], today)
     teaching = verify_teaching(call, headers, user_ids, learning["practice_project_id"], learning["practice_task_id"], suffix)
-    return {"accounts": accounts, "project_id": project["id"], "workflow_id": workflow["id"],
+    return {"accounts": accounts, "project_id": project["id"],
             "agent_request_id": agent_request_id, "report_id": report["id"],
             "report_facts": report["structured_data"], **learning, **teaching}
 

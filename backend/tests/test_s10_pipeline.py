@@ -27,6 +27,14 @@ class PracticePipelineTests(unittest.TestCase):
         self.assertEqual({key: result[key] for key in FROZEN_TOTALS}, FROZEN_TOTALS)
         PracticeSummary.model_validate(result)
 
+    def test_grouped_attempts_ignore_guidance_and_resume(self):
+        data = make_practice_fixture(self.core, grouped=True)
+        result = calculate_practice(data["tables"], data["manifest"])
+        self.assertEqual(result["attempt_count"], 3)
+        by_id = {g["template_id"]: (g["session_count"], g["submitted_count"],
+                 g["multiple_count"], g["reviewed_count"]) for g in result["by_template"]}
+        self.assertEqual(by_id, {"python-learning-csv": (2, 1, 1, 1), "python-group-csv": (1, 1, 0, 0)})
+
     def test_extract_has_only_bounded_projection_fields(self):
         validate_practice_sources(self.tables, self.manifest["owner_user_id"], datetime(2026, 10, 4))
         for table, definitions in PRACTICE_DEFINITIONS.items():

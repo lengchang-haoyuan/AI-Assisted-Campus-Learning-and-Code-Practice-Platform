@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Path, Query, status
 
 from app.api.deps import CurrentUser
+from app.practice.templates import ACTIVE_TEMPLATES, public_template
 from app.api.practice_deps import PracticeServiceDependency
 from app.schemas.practice import PracticeActionRequest, PracticeSessionCreate, PracticeAttemptSubmission
 
@@ -12,11 +13,16 @@ router = APIRouter(tags=["practice-sessions"])
 ProjectId = Annotated[int, Path(ge=1)]
 
 
+@router.get("/practice-templates", summary="可选编程题目")
+def list_templates(current_user: CurrentUser) -> list[dict]:
+    return [public_template(*key) for key in ACTIVE_TEMPLATES]
+
+
 @router.post(
     "/projects/{project_id}/practice-sessions",
     response_model=None,
     status_code=status.HTTP_201_CREATED,
-    summary="从固定模板创建本人实践会话",
+    summary="从指定题目版本创建本人实践会话",
 )
 def create_practice_session(
     project_id: ProjectId,
@@ -92,7 +98,7 @@ async def perform_practice_action(
     "/practice-sessions/{session_id}/attempts",
     response_model=None,
     status_code=status.HTTP_201_CREATED,
-    summary="追加本人固定CSV尝试，静态评审需另行明确触发",
+    summary="追加本人编程实践提交，静态评审需另行明确触发",
 )
 def submit_practice_attempt(
     session_id: UUID,

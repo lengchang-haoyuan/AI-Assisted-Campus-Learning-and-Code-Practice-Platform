@@ -9,10 +9,8 @@ import {
   createProjectContext,
   findProjectContext,
   updateProjectContext,
-} from '@/api/workflowContext'
+} from '@/api/projectContext'
 import AgentResultPanel from '@/components/AgentResultPanel.vue'
-import ProjectContextCandidates from '@/components/ProjectContextCandidates.vue'
-import { PRACTICE_TEMPLATE } from '@/domain/practice'
 import { useAuthStore } from '@/stores/auth'
 import type {
   AgentRecordResponse,
@@ -22,7 +20,7 @@ import type {
   PromptAgentInput,
 } from '@/types/ai'
 import type { ProjectResponse } from '@/types/project'
-import type { JsonObject, JsonValue } from '@/types/workflow'
+import type { JsonObject, JsonValue } from '@/types/json'
 import '@/styles/ai-workspace.css'
 
 type AITool = 'analysis' | 'prompt'
@@ -287,7 +285,7 @@ async function saveContext(): Promise<void> {
     if (!valid(epoch, token)) return
     applyContext(response.context)
     contextNotice.value = response.changed_fields.length
-      ? `Context 已保存为 v${response.context.version}，${response.stale_node_ids.length} 个节点需要重新运行。`
+      ? `Context 已保存为 v${response.context.version}。`
       : '内容没有变化，Context 版本保持不变。'
   } catch (error: unknown) {
     if (!valid(epoch, token)) return
@@ -383,7 +381,7 @@ function requireReadyContext(): boolean {
 
 async function runAnalysis(): Promise<void> {
   if (agentBusy.value || !requireReadyContext()) return
-  if (!window.confirm('明确请求旧需求分析工具？这可能产生模型用量；开始固定实践无需此操作。')) return
+  if (!window.confirm('明确请求旧需求分析工具？这可能产生模型用量；开始编程实践无需此操作。')) return
   const epoch = generation, token = auth.token, id = projectId.value
   let additionalRequirements: string[]
   try {
@@ -450,7 +448,7 @@ function validatePromptInput(): PromptAgentInput | null {
 
 async function runPrompt(): Promise<void> {
   if (agentBusy.value || !requireReadyContext()) return
-  if (!window.confirm('明确请求旧开发Prompt工具？这可能产生模型用量；开始固定实践无需此操作。')) return
+  if (!window.confirm('明确请求旧开发Prompt工具？这可能产生模型用量；开始编程实践无需此操作。')) return
   const epoch = generation, token = auth.token, id = projectId.value
   const input = validatePromptInput()
   if (!input) return
@@ -517,19 +515,20 @@ onBeforeUnmount(() => {
         <div>
           <p class="page-kicker">Project preparation</p>
           <h1>{{ project.name }} · 项目准备</h1>
-          <p>保存目标、材料和已定技术，再进入固定模板实践。</p>
+          <p>保存目标、材料和已定技术，再进入编程实践。</p>
         </div>
-        <RouterLink class="secondary-command" to="/workflows">项目规划编排（高级）</RouterLink>
       </header>
 
       <section class="ai-template-preview" aria-labelledby="template-title">
-        <div><p class="page-kicker">固定示例练习 · {{ PRACTICE_TEMPLATE.version }}</p><h2 id="template-title">{{ PRACTICE_TEMPLATE.title }}</h2><p>所有项目使用同一道 Python CSV 示例题，不会根据项目自动生成练习。</p><p>编写 <code>{{ PRACTICE_TEMPLATE.signature }}</code>。输入为含 <code>record_id</code>、<code>duration_minutes</code> 的 CSV；逐行处理，不去重。</p><p>正整数记录编号；分钟留空为未知，非空为 0–1440 整数，已知零单独计数。缺少必需表头应抛出 ValueError。</p><p>提交函数代码，可选填写自测声明和输出 JSON。固定输出仅作声明值参考；首次提交即可由本人审阅结束。</p></div>
-        <div class="ai-template-start"><RouterLink v-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入示例练习</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
+        <div><p class="page-kicker">Python 题库</p><h2 id="template-title">选择一道题开始实践</h2>
+          <p>在浏览器编写和运行代码，用公开样例或自己的 CSV 自测。提交后可查看反馈，修改时保留每个版本。</p>
+        </div>
+        <div class="ai-template-start"><RouterLink v-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入编程实践</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
       </section>
 
       <section class="ai-context-panel" aria-labelledby="context-title">
         <header class="ai-section-heading">
-          <div><span>项目资料</span><h2 id="context-title">目标与准备材料</h2><p>资料按版本保存。变更会提示受影响节点，已有实践继续保留原快照。</p></div>
+          <div><span>项目资料</span><h2 id="context-title">目标与准备材料</h2><p>资料按版本保存。新实践使用最新资料，已有实践保留原快照。</p></div>
           <div v-if="context" class="ai-context-version"><strong>v{{ context.version }}</strong><span>{{ formatTime(context.updated_at) }}</span></div>
         </header>
 
@@ -550,15 +549,12 @@ onBeforeUnmount(() => {
             <div><strong>Context 与项目资料不一致</strong><p>待同步字段：{{ context.stale_fields.map((field) => fieldLabels[field] ?? field).join('、') }}。同步前不能运行 AI。</p></div>
             <button class="primary-command" type="button" :disabled="contextSaving" @click="syncProjectChanges">同步项目变更</button>
           </div>
-          <details v-if="context.stale_node_ids.length" class="ai-node-impact"><summary>查看受影响的高级节点（{{ context.stale_node_ids.length }}）</summary>
-            <span v-for="nodeId in context.stale_node_ids" :key="nodeId" class="tech-tag">节点 #{{ nodeId }}</span>
-          </details>
 
           <form class="ai-context-form" @submit.prevent="saveContext">
             <label class="field field-span-2"><span>项目名称</span><input v-model="draft.projectName" maxlength="120" required /></label>
             <div class="field-span-2 ai-preparation-goal"><strong>项目目标</strong><p>{{ project.description || '暂未填写项目目标，请在项目详情的项目描述中维护。' }}</p><div class="form-actions"><RouterLink class="text-command" :to="`/projects/${project.id}`">在项目详情维护目标</RouterLink><button class="text-command" type="button" :disabled="contextSaving" @click="reloadContext()">刷新目标与资料</button></div><small>来自项目描述；从详情返回时重新载入。资料草稿会在刷新时保留。</small></div>
             <label class="field"><span>难度</span><select v-model="draft.difficulty"><option value="beginner">入门</option><option value="intermediate">进阶</option><option value="advanced">高级</option></select></label>
-            <fieldset class="ai-fixed-tech field-span-2"><legend>本人已定技术</legend><p>这里保存当前采用的技术。AI 候选只在下方单独比较，经你明确选择才可写回。</p><div class="ai-context-form">
+            <fieldset class="ai-fixed-tech field-span-2"><legend>本人已定技术</legend><p>填写项目实际使用的语言、框架和数据库。</p><div class="ai-context-form">
             <label class="field"><span>主要语言</span><input v-model="draft.language" maxlength="100" placeholder="例如 Python" /></label>
             <label class="field"><span>核心框架</span><input v-model="draft.framework" maxlength="100" placeholder="例如 FastAPI" /></label>
             <label class="field"><span>前端</span><input v-model="draft.frontend" maxlength="100" placeholder="例如 Vue 3" /></label>
@@ -592,9 +588,8 @@ onBeforeUnmount(() => {
         </template>
       </section>
 
-      <ProjectContextCandidates v-if="context" :key="`${project.id}-${auth.currentUser?.id}`" :context="context" :draft-dirty="isDirty || contextSaving" @applied="applyContext" />
 
-      <details class="ai-legacy-tools"><summary>旧需求分析与开发 Prompt 工具</summary><p>保留原结果与查询。固定模板实践可以直接开始，不需要运行这些工具。</p><section class="ai-agent-panel" aria-labelledby="agent-title">
+      <details class="ai-legacy-tools"><summary>旧需求分析与开发 Prompt 工具</summary><p>保留原结果与查询。编程实践可以直接开始，不需要运行这些工具。</p><section class="ai-agent-panel" aria-labelledby="agent-title">
         <header class="ai-section-heading">
           <div><h2 id="agent-title">旧 AI 工具</h2><p>调用使用当前资料版本。失败或网络中断后不会自动重试。</p></div>
           <span class="status-chip" :data-status="contextReady ? 'completed' : 'stale'">{{ contextReady ? 'Context 可用' : '请先处理 Context' }}</span>

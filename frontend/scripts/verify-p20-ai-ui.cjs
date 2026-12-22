@@ -135,8 +135,6 @@ async function main() {
   let contextWrites = 0
   let modelCalls = 0
   let resultQueries = 0
-  let workflowRuns = 0
-  let lastWorkflowRun = null
 
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => sessionStorage.setItem('scholarhub.access_token', 'p20-fake-token'))
@@ -170,9 +168,9 @@ async function main() {
       context = makeContext((context?.version || 1) + 1, {
         values: { ...context.values, ...input.values },
         source: { type: 'user', id: 1, node_key: null },
-        stale_node_ids: [21],
+        stale_node_ids: [],
       })
-      return respond({ context, changed_fields: Object.keys(input.values), stale_node_ids: [21] })
+      return respond({ context, changed_fields: Object.keys(input.values), stale_node_ids: [] })
     }
     if (apiPath.endsWith('/agents/project-analysis') && method === 'POST') {
       modelCalls += 1
@@ -184,31 +182,13 @@ async function main() {
     }
     if (apiPath.endsWith('/agents/results/101')) { resultQueries += 1; return respond(analysisResult) }
     if (apiPath.endsWith('/agents/results/102')) { resultQueries += 1; return respond(promptResult) }
-    if (apiPath.endsWith('/workflows/11/graph')) return respond({
-      workflow: { id: 11, project: { id: 7, name: project.name }, name: '项目分析工作流', description: null, status: 'stale', version: 4, node_count: 3, edge_count: 2, created_at: now, updated_at: now },
-      nodes: [
-        { id: 21, workflow_id: 11, node_key: 'requirements', node_type: 'requirements_analysis', name: '需求分析', position_x: 80, position_y: 120, config: { instruction: '分析需求', expected_output: '' }, status: 'stale', context_version: 1, created_at: now, updated_at: now },
-        { id: 22, workflow_id: 11, node_key: 'stack', node_type: 'tech_stack_analysis', name: '技术栈分析', position_x: 380, position_y: 120, config: { instruction: '分析技术栈', expected_output: '' }, status: 'stale', context_version: 1, created_at: now, updated_at: now },
-        { id: 23, workflow_id: 11, node_key: 'architecture', node_type: 'architecture_design', name: '架构设计', position_x: 680, position_y: 120, config: { instruction: '设计架构', expected_output: '' }, status: 'stale', context_version: 1, created_at: now, updated_at: now },
-      ],
-      edges: [
-        { id: 31, workflow_id: 11, source_node_id: 21, target_node_id: 22, source_node_key: 'requirements', target_node_key: 'stack', condition_data: null, created_at: now },
-        { id: 32, workflow_id: 11, source_node_id: 22, target_node_id: 23, source_node_key: 'stack', target_node_key: 'architecture', condition_data: null, created_at: now },
-      ],
-    })
-    if (apiPath.endsWith('/workflows/11/runs') && method === 'GET') return respond({ items: lastWorkflowRun ? [lastWorkflowRun] : [], total: lastWorkflowRun ? 1 : 0, page: 1, page_size: 10, total_pages: lastWorkflowRun ? 1 : 0 })
-    if (apiPath.endsWith('/workflows/11/run') && method === 'POST') {
-      workflowRuns += 1
-      lastWorkflowRun = { id: 501, workflow_id: 11, status: 'completed', context_version: context.version, error: null, nodes: [{ request_id: 601, node_id: 21, node_key: 'requirements', node_type: 'requirements_analysis', status: 'completed', result: { result_type: 'requirements_analysis', summary: '虚构工作流结果', requirements: ['页面闭环'] }, error: null, prompt_tokens: 10, completion_tokens: 20, total_tokens: 30, latency_ms: 800, requested_at: now, finished_at: now }], started_at: now, finished_at: now, created_at: now }
-      return respond(lastWorkflowRun, 201)
-    }
     errors.push(`未预期的 API 请求 ${method} ${apiPath}`)
     return respond({ error: { code: 'unexpected', message: 'Unexpected fake request', request_id: 'fake' } }, 500)
   })
 
   try {
     await page.goto(`${baseUrl}/projects/7/ai`)
-    await page.getByRole('heading', { name: `${project.name} · AI 工作台` }).waitFor()
+    await page.getByRole('heading', { name: `${project.name} · 项目准备` }).waitFor()
     assert.equal(modelCalls, 0, '进入页面不能自动调用模型')
     await page.getByRole('button', { name: '创建项目 Context' }).click()
     await page.getByText('Context 已从当前项目资料创建。此操作没有调用模型。').waitFor()
@@ -218,15 +198,16 @@ async function main() {
     await page.getByRole('button', { name: /保存 Context v1/ }).click()
     await page.getByText('Context 版本已变化。你的草稿仍保留').waitFor()
     assert.equal(await page.getByLabel('主要语言').inputValue(), 'TypeScript', '冲突时应保留草稿')
-    await page.getByRole('button', { name: '载入最新版本' }).click()
-    assert.equal(await page.getByLabel('主要语言').inputValue(), 'Python')
+    await page.getByRole('button', { name: '载入最新版本，保留草稿' }).click()
+    await page.getByText(/已载入资料 v1，本页草稿保留/).waitFor()
+    assert.equal(await page.getByLabel('主要语言').inputValue(), 'TypeScript')
 
-    await page.getByLabel('主要语言').fill('TypeScript')
     await page.getByRole('button', { name: /保存 Context v1/ }).click()
     await page.getByText(/Context 已保存为 v2/).waitFor()
-    await page.getByText('节点 #21').waitFor()
 
+    await page.locator('.ai-legacy-tools > summary').click()
     await page.getByLabel('分析重点（可选）').fill('权限边界和版本冲突')
+    page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: '运行需求分析' }).click()
     await page.getByRole('heading', { name: '需求分析结果' }).waitFor()
     assert.equal(modelCalls, 1)
@@ -235,6 +216,7 @@ async function main() {
     await page.screenshot({ path: path.join(evidenceDir, 'P20_AI工作台_需求分析_桌面.png'), fullPage: true })
 
     await page.getByRole('tab', { name: '开发 Prompt' }).click()
+    page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: '生成开发 Prompt' }).click()
     await page.getByRole('heading', { name: '开发 Prompt 结果' }).waitFor()
     assert.equal(modelCalls, 2)
@@ -246,9 +228,10 @@ async function main() {
     const overflow = await page.locator('.ai-workspace-page').evaluate(element => element.scrollWidth - element.clientWidth)
     assert.ok(overflow <= 1, `窄屏内容不应横向溢出，实际 ${overflow}px`)
 
-    context = makeContext(2, { is_stale: true, stale_fields: ['language'], stale_node_ids: [21, 22, 23] })
+    context = makeContext(2, { is_stale: true, stale_fields: ['language'], stale_node_ids: [] })
     await page.reload()
     await page.getByText('Context 与项目资料不一致', { exact: true }).waitFor()
+    await page.locator('.ai-legacy-tools > summary').click()
     assert.equal(await page.getByRole('button', { name: '运行需求分析' }).isDisabled(), true)
     const writesBeforeSync = contextWrites
     await page.getByRole('button', { name: '同步项目变更' }).click()
@@ -256,20 +239,8 @@ async function main() {
     assert.equal(contextWrites, writesBeforeSync + 1)
     assert.equal(modelCalls, 2, '同步 Context 不能调用模型')
 
-    context = makeContext(3, { stale_node_ids: [21, 22, 23] })
-    await page.setViewportSize({ width: 1440, height: 1050 })
-    const writesBeforeWorkflow = contextWrites
-    await page.goto(`${baseUrl}/workflows/11`)
-    await page.getByText('受 Context 更新影响：需求分析、技术栈分析、架构设计').waitFor()
-    assert.equal(contextWrites, writesBeforeWorkflow, '进入工作流不能静默同步 Context')
-    await page.getByRole('button', { name: '运行 AI' }).click()
-    await page.getByText('虚构工作流结果').waitFor()
-    assert.equal(workflowRuns, 1)
-    assert.equal(contextWrites, writesBeforeWorkflow, '运行工作流前不能静默改写 Context')
-    await page.screenshot({ path: path.join(evidenceDir, 'P20_工作流运行结果_桌面.png'), fullPage: true })
-
     assert.deepEqual(errors, [])
-    console.log('PASS: Context 创建、版本冲突、显式同步、两类 Agent、结果复制、三节点 Workflow、长文本、桌面与窄屏')
+    console.log('PASS: Context 创建、版本冲突、显式同步、两类 Agent、结果复制、长文本、桌面与窄屏')
   } catch (error) {
     console.error({ url: page.url(), text: await page.locator('body').innerText(), errors })
     throw error

@@ -26,26 +26,11 @@ from app.schemas.project import (
 from app.schemas.project_context import (
     ContextFieldMetadataResponse,
     ContextSourceResponse,
-    NodeContextResponse,
     ProjectContextMutationResponse,
     ProjectContextResponse,
     ProjectContextValuesResponse,
 )
 from app.schemas.user import UserResponse
-from app.schemas.workflow import (
-    WorkflowEdgeListResponse,
-    WorkflowEdgeResponse,
-    WorkflowGraphResponse,
-    WorkflowListResponse,
-    WorkflowNodeListResponse,
-    WorkflowNodeResponse,
-    WorkflowProjectResponse,
-    WorkflowRunErrorResponse,
-    WorkflowRunListResponse,
-    WorkflowRunNodeResponse,
-    WorkflowRunResponse,
-    WorkflowResponse,
-)
 from app.schemas.workspace import (
     LearningRecordListResponse,
     LearningRecordResponse,
@@ -78,18 +63,8 @@ from app.services.learning import (
 )
 from app.services.project import ProjectData, ProjectPage
 from app.services.project_context import (
-    NodeContextData,
     ProjectContextData,
     ProjectContextMutationData,
-)
-from app.services.workflow import (
-    WorkflowData,
-    WorkflowEdgeData,
-    WorkflowGraphData,
-    WorkflowNodeData,
-    WorkflowPage,
-    WorkflowRunData,
-    WorkflowRunPage,
 )
 from app.services.workspace import (
     LearningRecordData,
@@ -193,7 +168,7 @@ def to_project_context_response(context: ProjectContextData) -> ProjectContextRe
         ),
         is_stale=context.is_stale,
         stale_fields=context.stale_fields,
-        stale_node_ids=context.stale_node_ids,
+        stale_node_ids=[],
     )
 
 
@@ -203,19 +178,7 @@ def to_project_context_mutation_response(
     return ProjectContextMutationResponse(
         context=to_project_context_response(mutation.context),
         changed_fields=mutation.changed_fields,
-        stale_node_ids=mutation.stale_node_ids,
-    )
-
-
-def to_node_context_response(context: NodeContextData) -> NodeContextResponse:
-    return NodeContextResponse(
-        project_id=context.project_id,
-        workflow_id=context.workflow_id,
-        node_id=context.node_id,
-        node_key=context.node_key,
-        context_version=context.context_version,
-        values=context.values,
-        is_stale=context.is_stale,
+        stale_node_ids=[],
     )
 
 
@@ -542,145 +505,6 @@ def to_learning_record_list_v2_response(
 ) -> LearningRecordListV2Response:
     return LearningRecordListV2Response(
         items=[to_learning_record_v2_response(record) for record in page.items],
-        total=page.total,
-        page=page.page,
-        page_size=page.page_size,
-        total_pages=page.total_pages,
-    )
-
-
-def to_workflow_response(workflow: WorkflowData) -> WorkflowResponse:
-    return WorkflowResponse(
-        id=workflow.id,
-        project=WorkflowProjectResponse(
-            id=workflow.project.id,
-            name=workflow.project.name,
-        ),
-        name=workflow.name,
-        description=workflow.description,
-        status=workflow.status,
-        version=workflow.version,
-        node_count=workflow.node_count,
-        edge_count=workflow.edge_count,
-        created_at=workflow.created_at,
-        updated_at=workflow.updated_at,
-    )
-
-
-def to_workflow_list_response(page: WorkflowPage) -> WorkflowListResponse:
-    return WorkflowListResponse(
-        items=[to_workflow_response(workflow) for workflow in page.items],
-        total=page.total,
-        page=page.page,
-        page_size=page.page_size,
-        total_pages=page.total_pages,
-    )
-
-
-def to_workflow_node_response(node: WorkflowNodeData) -> WorkflowNodeResponse:
-    return WorkflowNodeResponse(
-        id=node.id,
-        workflow_id=node.workflow_id,
-        node_key=node.node_key,
-        node_type=node.node_type,
-        name=node.name,
-        position_x=node.position_x,
-        position_y=node.position_y,
-        config=node.config,
-        status=node.status,
-        context_version=node.context_version,
-        created_at=node.created_at,
-        updated_at=node.updated_at,
-    )
-
-
-def to_workflow_node_list_response(
-    nodes: list[WorkflowNodeData],
-) -> WorkflowNodeListResponse:
-    return WorkflowNodeListResponse(
-        items=[to_workflow_node_response(node) for node in nodes],
-        total=len(nodes),
-    )
-
-
-def to_workflow_edge_response(edge: WorkflowEdgeData) -> WorkflowEdgeResponse:
-    return WorkflowEdgeResponse(
-        id=edge.id,
-        workflow_id=edge.workflow_id,
-        source_node_id=edge.source_node_id,
-        target_node_id=edge.target_node_id,
-        source_node_key=edge.source_node_key,
-        target_node_key=edge.target_node_key,
-        condition_data=edge.condition_data,
-        created_at=edge.created_at,
-    )
-
-
-def to_workflow_edge_list_response(
-    edges: list[WorkflowEdgeData],
-) -> WorkflowEdgeListResponse:
-    return WorkflowEdgeListResponse(
-        items=[to_workflow_edge_response(edge) for edge in edges],
-        total=len(edges),
-    )
-
-
-def to_workflow_graph_response(graph: WorkflowGraphData) -> WorkflowGraphResponse:
-    return WorkflowGraphResponse(
-        workflow=to_workflow_response(graph.workflow),
-        nodes=[to_workflow_node_response(node) for node in graph.nodes],
-        edges=[to_workflow_edge_response(edge) for edge in graph.edges],
-    )
-
-
-def to_workflow_run_response(run: WorkflowRunData) -> WorkflowRunResponse:
-    return WorkflowRunResponse(
-        id=run.id,
-        workflow_id=run.workflow_id,
-        status=run.status,
-        context_version=run.context_version,
-        planning_mode=run.planning_mode,
-        workflow_version=run.workflow_version,
-        adopted=run.adopted,
-        error=(
-            WorkflowRunErrorResponse(code=run.error.code, message=run.error.message)
-            if run.error is not None
-            else None
-        ),
-        nodes=[
-            WorkflowRunNodeResponse(
-                request_id=node.request_id,
-                node_id=node.node_id,
-                node_key=node.node_key,
-                node_type=node.node_type,
-                status=node.status,
-                result=node.result,
-                error=(
-                    WorkflowRunErrorResponse(
-                        code=node.error.code,
-                        message=node.error.message,
-                    )
-                    if node.error is not None
-                    else None
-                ),
-                prompt_tokens=node.prompt_tokens,
-                completion_tokens=node.completion_tokens,
-                total_tokens=node.total_tokens,
-                latency_ms=node.latency_ms,
-                requested_at=node.requested_at,
-                finished_at=node.finished_at,
-            )
-            for node in run.nodes
-        ],
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        created_at=run.created_at,
-    )
-
-
-def to_workflow_run_list_response(page: WorkflowRunPage) -> WorkflowRunListResponse:
-    return WorkflowRunListResponse(
-        items=[to_workflow_run_response(run) for run in page.items],
         total=page.total,
         page=page.page,
         page_size=page.page_size,

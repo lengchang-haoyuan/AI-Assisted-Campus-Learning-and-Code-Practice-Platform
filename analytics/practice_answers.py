@@ -60,6 +60,13 @@ def calculate_practice(tables, manifest):
             "output_comparison": latest["output_comparison"] if latest else "unknown",
             "teacher_confirmation": bool(latest["teacher_confirmation"]) if latest and latest["teacher_confirmation"] is not None else None,
             "advice": advice})
+    groups = []
+    for key, version in sorted({(s["template_id"], s["template_version"]) for s in facts}):
+        rows = [s for s in facts if (s["template_id"], s["template_version"]) == (key, version)]
+        groups.append(dict(template_id=key, template_version=version, session_count=len(rows),
+            submitted_count=sum(s["attempt_count"] > 0 for s in rows),
+            multiple_count=sum(s["attempt_count"] >= 2 for s in rows),
+            reviewed_count=sum(s["status"] == "completed" and s["personal_reviewed"] for s in rows)))
     known_teacher = [s["teacher_confirmation"] for s in facts if s["teacher_confirmation"] is not None]
     return {"semantics": "advisory_process",
         "cohort_rule": "sessions_created_in_window;state_at_snapshot;events_in_window_before_cutoff",
@@ -71,7 +78,7 @@ def calculate_practice(tables, manifest):
         "personal_end_count": all_counts["session_completed"],
         "request_count": sum(all_counts[k] for k in ("session_started", "guidance_requested", "review_started")),
         "cancel_count": all_counts["session_cancelled"], "resume_count": all_counts["session_resumed"],
-        "teacher_confirmation_count": sum(known_teacher) if known_teacher else None, "sessions": facts}
+        "teacher_confirmation_count": sum(known_teacher) if known_teacher else None, "sessions": facts, "by_template": groups}
 
 
 def calculate_answers(tables, manifest):

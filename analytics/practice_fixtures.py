@@ -11,7 +11,7 @@ FROZEN_TOTALS = {"session_count": 6, "attempt_count": 6, "no_submission_count": 
     "teacher_confirmation_count": None}
 
 
-def make_practice_fixture(core_fixture):
+def make_practice_fixture(core_fixture, *, grouped=False):
     data = {"manifest": deepcopy(core_fixture["manifest"]), "tables": deepcopy(core_fixture["base_input"])}
     tables, manifest = data["tables"], data["manifest"]
     owner = manifest["owner_user_id"]
@@ -33,9 +33,9 @@ def make_practice_fixture(core_fixture):
         now += timedelta(seconds=1)
         return now.isoformat().replace("+00:00", "Z")
 
-    def session():
+    def session(template_id="python-learning-csv"):
         created = moment()
-        item = dict(id=uid(), owner_user_id=owner, project_id=project, template_id="python-learning-csv",
+        item = dict(id=uid(), owner_user_id=owner, project_id=project, template_id=template_id,
             template_version="1.0", context_version=1, current_step_key="implement", status="waiting_submission",
             revision=1, created_at=created, updated_at=created)
         tables["practice_sessions"].append(item)
@@ -87,6 +87,20 @@ def make_practice_fixture(core_fixture):
         result = event(s, "step_confirmed", a)
         a["updated_at"] = result["occurred_at"]
         event(s, "session_completed", a, same_revision=True)
+
+    if grouped:
+        session()
+        s = session()
+        submit(s)
+        end(s, submit(s))
+        s = session("python-group-csv")
+        event(s, "guidance_requested")
+        s["status"] = "cancelled"
+        event(s, "session_cancelled")
+        s["status"] = "waiting_submission"
+        event(s, "session_resumed")
+        submit(s)
+        return data
 
     s = session(); end(s, submit(s))
     s = session(); review(s, submit(s)); review(s, submit(s))

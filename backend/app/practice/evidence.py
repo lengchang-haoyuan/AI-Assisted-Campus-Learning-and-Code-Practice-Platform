@@ -8,9 +8,10 @@ from app.practice.templates import get_template
 FEEDBACK_SCHEMA_VERSION = "practice-feedback/1.0"
 
 
-def compare_declared_outputs(declared: dict[str, Any]) -> dict[str, Any]:
+def compare_declared_outputs(declared: dict[str, Any], template_id: str = "python-learning-csv",
+                             template_version: str = "1.0") -> dict[str, Any]:
     checks = []
-    for vector in get_template()["public_output_vectors"]:
+    for vector in get_template(template_id, template_version)["public_output_vectors"]:
         expected = vector["expected"]
         actual = declared.get(vector["test_id"])
         matches = (
@@ -28,7 +29,7 @@ def compare_declared_outputs(declared: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def initial_evidence(*, attempt_id: str, attempt_no: int, template_version: str,
+def initial_evidence(*, template_id: str = "python-learning-csv", attempt_id: str, attempt_no: int, template_version: str,
                      context_version: int, submitted_revision: int,
                      self_statement: bool | None, declared_output: dict) -> dict:
     return {
@@ -37,7 +38,7 @@ def initial_evidence(*, attempt_id: str, attempt_no: int, template_version: str,
                     "template_version": template_version, "context_version": context_version,
                     "submitted_revision": submitted_revision},
         "self_statement": {"source": "student_declaration", "value": self_statement},
-        "submitted_output_match": compare_declared_outputs(declared_output),
+        "submitted_output_match": compare_declared_outputs(declared_output, template_id, template_version),
         "ai_static_review": None,
         "teacher_confirmation": None,
         "personal_confirmation": None,

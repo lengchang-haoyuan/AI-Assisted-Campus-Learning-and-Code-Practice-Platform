@@ -102,7 +102,6 @@ class AgentService:
             AIRequest(
                 user_id=user_id,
                 project_id=project_id,
-                workflow_run_id=None,
                 provider=agent.provider_name,
                 model=agent.model,
                 request_type=agent_type.value,

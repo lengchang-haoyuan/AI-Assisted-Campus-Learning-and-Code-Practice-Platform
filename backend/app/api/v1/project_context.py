@@ -4,22 +4,15 @@ from fastapi import APIRouter, Path, status
 
 from app.api.deps import CurrentUser, ProjectContextServiceDependency
 from app.api.presenters import (
-    to_node_context_response,
     to_project_context_mutation_response,
     to_project_context_response,
 )
 from app.schemas.project_context import (
-    PlanningAdoptRequest,
-    NodeContextReadRequest,
-    NodeContextResponse,
-    NodeContextWriteRequest,
     ProjectContextMutationResponse,
     ProjectContextResponse,
     ProjectContextUpdateRequest,
 )
 from app.services.project_context import (
-    NodeContextReadData,
-    NodeContextWriteData,
     ProjectContextUpdateData,
 )
 
@@ -59,7 +52,7 @@ def get_project_context(
 @router.put(
     "/projects/{project_id}/context",
     response_model=ProjectContextMutationResponse,
-    summary="更新 ProjectContext 并标记依赖节点过期",
+    summary="更新项目资料",
 )
 def update_project_context(
     project_id: ResourceId,
@@ -77,59 +70,3 @@ def update_project_context(
             ),
         )
     )
-
-
-@router.post(
-    "/workflows/{workflow_id}/nodes/{node_id}/context/read",
-    response_model=NodeContextResponse,
-    summary="按节点权限读取 ProjectContext",
-)
-def read_workflow_node_context(
-    workflow_id: ResourceId,
-    node_id: ResourceId,
-    payload: NodeContextReadRequest,
-    current_user: CurrentUser,
-    service: ProjectContextServiceDependency,
-) -> NodeContextResponse:
-    return to_node_context_response(
-        service.read_node_context(
-            workflow_id,
-            node_id,
-            current_user.id,
-            NodeContextReadData(fields=payload.fields),
-        )
-    )
-
-
-@router.post(
-    "/workflows/{workflow_id}/nodes/{node_id}/context/write",
-    response_model=ProjectContextMutationResponse,
-    summary="按节点权限写入 ProjectContext",
-)
-def write_workflow_node_context(
-    workflow_id: ResourceId,
-    node_id: ResourceId,
-    payload: NodeContextWriteRequest,
-    current_user: CurrentUser,
-    service: ProjectContextServiceDependency,
-) -> ProjectContextMutationResponse:
-    return to_project_context_mutation_response(
-        service.write_node_context(
-            workflow_id,
-            node_id,
-            current_user.id,
-            NodeContextWriteData(
-                expected_version=payload.expected_version,
-                values=payload.values.model_dump(exclude_unset=True),
-            ),
-        )
-    )
-
-
-@router.post("/workflows/{workflow_id}/runs/{run_id}/adopt",
-    response_model=ProjectContextMutationResponse, summary="采纳已完成规划运行的所选候选字段")
-def adopt_planning(workflow_id: ResourceId, run_id: ResourceId,
-                   payload: PlanningAdoptRequest, current_user: CurrentUser,
-                   service: ProjectContextServiceDependency) -> ProjectContextMutationResponse:
-    return to_project_context_mutation_response(
-        service.adopt_planning(workflow_id, run_id, current_user.id, payload))

@@ -67,9 +67,14 @@ function requirePractice(value: unknown): asserts value is OfflinePracticeSummar
   for (const name of ['session_count', 'attempt_count', 'submission_event_count', 'no_submission_count', 'personal_end_count', 'request_count', 'cancel_count', 'resume_count']) {
     requireShape(count(value[name]))
   }
+  if (value.by_template !== undefined) {
+    requireShape(Array.isArray(value.by_template) && value.by_template.every(row =>
+      isRecord(row) && text(row.template_id) && text(row.template_version) && count(row.session_count)
+      && count(row.submitted_count) && count(row.multiple_count) && count(row.reviewed_count)))
+  }
   for (const session of value.sessions) {
     requireShape(isRecord(session) && uuid(session.session_id) && positive(session.project_id)
-      && session.template_id === 'python-learning-csv' && session.template_version === '1.0'
+      && text(session.template_id) && session.template_version === '1.0'
       && positive(session.context_version) && positive(session.revision) && instant(session.created_at)
       && ['understand', 'implement'].includes(String(session.current_step_key))
       && ['ready', 'running', 'waiting_submission', 'waiting_revision', 'waiting_confirmation', 'failed', 'cancelled', 'completed'].includes(String(session.status))
@@ -89,7 +94,7 @@ function requirePractice(value: unknown): asserts value is OfflinePracticeSummar
 function requireRecommendation(value: unknown): asserts value is OfflineRecommendation {
   requireShape(isRecord(value) && text(value.candidate_key) && value.candidate_key.length <= 255
     && value.rule_version === 'B-R1-advisory-1.0' && value.source === 'ai_report'
-    && uuid(value.session_id) && positive(value.project_id) && value.template_id === 'python-learning-csv'
+    && uuid(value.session_id) && positive(value.project_id) && text(value.template_id)
     && value.template_version === '1.0' && positive(value.context_version) && positive(value.session_revision)
     && uuid(value.attempt_id) && positive(value.attempt_no) && criterion(value.criterion_id) && issue(value.issue_type)
     && text(value.title) && text(value.explanation) && Array.isArray(value.references)

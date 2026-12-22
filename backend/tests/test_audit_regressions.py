@@ -9,17 +9,14 @@ from sqlalchemy.pool import QueuePool
 from app.api.deps import get_auth_service, get_campus_service
 from app.core.exceptions import ConflictError, RateLimitError
 from app.main import create_app
-from app.models.enums import RecordType, TaskStatus, WorkflowStatus
+from app.models.enums import RecordType, TaskStatus
 from app.repositories.campus import CampusRepository
-from app.repositories.workflow import WorkflowRepository
 from app.repositories.workspace import WorkspaceRepository
 from app.services.rate_limit import SensitiveActionLimiter, get_sensitive_action_limiter
 from app.services.slider_captcha import SliderTicket, get_slider_captcha_service
-from app.services.workflow import WorkflowService, WorkflowUpdateData
 from app.services.workspace import LearningRecordCreateData, WorkspaceService
 from tests.test_api_foundation import request
 from tests.test_auth import create_security_service, create_user
-from tests.test_workflow import make_node, make_workflow
 from tests.test_workspace import make_task_model
 
 
@@ -57,51 +54,6 @@ class WorkspaceRegressionTests(unittest.TestCase):
                     duration_minutes=30, project_id=None, occurred_at=None,
                 ))
         self.repository.create_record.assert_not_called()
-
-
-class WorkflowStatusRegressionTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.repository = Mock(spec=WorkflowRepository)
-        self.workflow = make_workflow(nodes=[make_node(21, "requirements_analysis", "需求")])
-        self.repository.get_workflow.return_value = self.workflow
-        self.repository.update_workflow.side_effect = lambda item: item
-        self.service = WorkflowService(self.repository)
-
-    def test_execution_statuses_cannot_be_forged(self) -> None:
-        for status in (
-            WorkflowStatus.RUNNING, WorkflowStatus.COMPLETED,
-            WorkflowStatus.FAILED, WorkflowStatus.STALE,
-        ):
-            with self.subTest(status=status), self.assertRaises(ConflictError):
-                self.service.update_workflow(11, 1, WorkflowUpdateData({"status": status}))
-        self.assertEqual(self.workflow.status, WorkflowStatus.DRAFT)
-        self.repository.update_workflow.assert_not_called()
-
-    def test_ready_and_draft_remain_editable(self) -> None:
-        for status in (WorkflowStatus.READY, WorkflowStatus.DRAFT):
-            result = self.service.update_workflow(11, 1, WorkflowUpdateData({"status": status}))
-            self.assertEqual(result.status, status)
-
-    def test_running_workflow_cannot_reset_status(self) -> None:
-        self.workflow.status = WorkflowStatus.RUNNING
-        for status in (WorkflowStatus.DRAFT, WorkflowStatus.READY):
-            with self.subTest(status=status), self.assertRaises(ConflictError):
-                self.service.update_workflow(11, 1, WorkflowUpdateData({"status": status}))
-        self.repository.update_workflow.assert_not_called()
-
-    def test_completed_workflow_can_be_renamed_without_status_change(self) -> None:
-        self.workflow.status = WorkflowStatus.COMPLETED
-        result = self.service.update_workflow(11, 1, WorkflowUpdateData({"name": "新名称"}))
-        self.assertEqual(result.name, "新名称")
-        self.assertEqual(result.status, WorkflowStatus.COMPLETED)
-
-    def test_empty_workflow_still_cannot_be_ready(self) -> None:
-        self.workflow.nodes = []
-        with self.assertRaises(ConflictError):
-            self.service.update_workflow(
-                11, 1, WorkflowUpdateData({"status": WorkflowStatus.READY}),
-            )
-        self.repository.update_workflow.assert_not_called()
 
 
 class AuthLimitRegressionTests(unittest.TestCase):

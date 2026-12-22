@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 import json
-from typing import Annotated, Literal, Sequence
+from typing import Literal, Sequence
 from uuid import UUID
 
 from pydantic import Field, JsonValue, field_validator, model_validator
@@ -17,7 +17,7 @@ from app.agents.schemas import AgentSchema, validate_safe_text
 from app.ai.provider import AIMessage, AIMessageRole, AIResponseFormat
 from app.context.project_context import ProjectContext
 from app.practice.agent import PRACTICE_CONTEXT_FIELDS, PracticeGuidanceOutput
-from app.practice.templates import get_template
+from app.practice.templates import TemplateId, get_template
 
 PRACTICE_REVIEW_SCHEMA_VERSION = "practice-review/1.0"
 PRACTICE_REVIEW_PROMPT_VERSION = "practice-advisory-r1"
@@ -44,10 +44,6 @@ _TEMPLATE = get_template()
 _CRITERION_ISSUES = {
     item["criterion_id"]: frozenset(item["issue_types"])
     for item in _TEMPLATE["criteria"]
-}
-_PUBLIC_TASK = {
-    key: _TEMPLATE[key]
-    for key in ("function_signature", "task", "output_contract", "criteria")
 }
 _FIXED_VECTORS = {
     item["test_id"]: deepcopy(item) for item in _TEMPLATE["public_output_vectors"]
@@ -104,7 +100,7 @@ def validate_declared_output(value: dict[str, JsonValue]) -> dict[str, JsonValue
 
 
 class PracticeReviewInput(AgentSchema):
-    template_id: Literal["python-learning-csv"] = "python-learning-csv"
+    template_id: TemplateId = "python-learning-csv"
     template_version: Literal["1.0"]
     context_version: int = Field(ge=1)
     attempt_id: str = Field(min_length=36, max_length=36)
@@ -133,7 +129,7 @@ class PracticeReviewInput(AgentSchema):
 
     @field_validator("public_output_vectors")
     @classmethod
-    def verify_fixed_vectors(cls, value):
+    def verify_fixed_vectors(cls, value, info):
         if value is None:
             return value
         identifiers = [vector.get("test_id") for vector in value]
@@ -141,12 +137,16 @@ class PracticeReviewInput(AgentSchema):
             raise ValueError("公开样例标识必须是固定字符串")
         if len(set(identifiers)) != len(identifiers):
             raise ValueError("公开样例不能重复")
+        allowed = _FIXED_VECTORS
+        if info.data.get("template_id") not in (None, "python-learning-csv") and "template_version" in info.data:
+            task = get_template(info.data["template_id"], info.data["template_version"])
+            allowed = {v["test_id"]: v for v in task["public_output_vectors"]}
         for vector in value:
             test_id = vector.get("test_id")
-            if not isinstance(test_id, str) or test_id not in _FIXED_VECTORS:
+            if not isinstance(test_id, str) or test_id not in allowed:
                 raise ValueError("只能选择冻结公开样例")
             if json.dumps(vector, sort_keys=True, ensure_ascii=False) != json.dumps(
-                _FIXED_VECTORS[test_id], sort_keys=True, ensure_ascii=False
+                allowed[test_id], sort_keys=True, ensure_ascii=False
             ):
                 raise ValueError("公开样例不能更改输入或预期")
         return value
@@ -215,7 +215,7 @@ class PracticeReviewResult(PracticeReviewDraft):
 
 
 class _CodePracticeMetadata(AgentSchema):
-    template_id: Literal["python-learning-csv"]
+    template_id: TemplateId
     template_version: Literal["1.0"]
     context_version: int
     attempt_id: str
@@ -228,6 +228,11 @@ class _CodePracticeMetadata(AgentSchema):
 
 
 class _CodePracticeAgent(BaseAgent):
+    def _instruction_for(self, input_data: _CodePracticeMetadata) -> str:
+        template = get_template(input_data.template_id, input_data.template_version)
+        task = {key: template[key] for key in ("function_signature", "task", "output_contract", "criteria")}
+        return self.role_instruction + json.dumps(task, ensure_ascii=False, separators=(",", ":"))
+
     async def run(self, context: ProjectContext, input_data: dict[str, object], *,
                   context_fields: frozenset[str] | None = PRACTICE_CONTEXT_FIELDS) -> AgentResult:
         allowed = PRACTICE_CONTEXT_FIELDS if context_fields is None else PRACTICE_CONTEXT_FIELDS & context_fields
@@ -244,7 +249,9 @@ class _CodePracticeAgent(BaseAgent):
         parts = [code[start : start + CODE_CHUNK_CHARS] for start in range(0, len(code or ""), CODE_CHUNK_CHARS)]
         metadata = _CodePracticeMetadata(
             **review_input.model_dump(exclude={"code", "declared_output", "public_output_vectors"}),
-            public_output_vectors=review_input.public_output_vectors or get_review_vectors(),
+            public_output_vectors=review_input.public_output_vectors or get_template(
+                review_input.template_id, review_input.template_version
+            )["public_output_vectors"],
             student_code_available=bool(code and code.strip()),
             student_code_parts=len(parts),
             action=getattr(input_data, "action", None),
@@ -352,7 +359,6 @@ class PracticeReviewAgent(_CodePracticeAgent):
         "输出前逐项核对七个键与fail所需非空值，缺失时先补齐本次反馈再返回；"
         "不得把fail或unknown改成pass来规避必填，也不得声称已执行建议自测。"
         "attempt身份和版本由服务器绑定，不在模型JSON中返回这些字段。固定任务：\n"
-        + json.dumps(_PUBLIC_TASK, ensure_ascii=False, separators=(",", ":"))
     )
 
     def build_result(self, context: ProjectContext, input_data: AgentSchema,
@@ -387,7 +393,6 @@ class PracticeCodeGuidanceAgent(_CodePracticeAgent):
         "缺代码或辅助函数时请求缺失材料，不虚构实现；不代写完整答案、不产生通关或评分结论。"
         "不得执行或声称已运行学生代码、测试通过、教师认可或学生完成。每行独立，不跨行去重。"
         "声明输出由服务端单独核对，不视为代码已执行的证据。固定任务：\n"
-        + json.dumps(_PUBLIC_TASK, ensure_ascii=False, separators=(",", ":"))
     )
 
     def build_result(self, context: ProjectContext, input_data: AgentSchema,

@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { python } from '@codemirror/lang-python'
+import { bracketMatching, defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { Compartment, EditorState, Transaction } from '@codemirror/state'
+import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
+
+const code = defineModel<string>({ required: true })
+const props = defineProps<{ disabled: boolean }>()
+const emit = defineEmits<{ run: [] }>()
+const host = ref<HTMLDivElement>()
+const permissions = new Compartment()
+let view: EditorView | undefined
+
+function editable(disabled: boolean) {
+  return [EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]
+}
+
+onMounted(() => {
+  view = new EditorView({
+    parent: host.value,
+    doc: code.value,
+    extensions: [
+      permissions.of(editable(props.disabled)),
+      EditorView.contentAttributes.of({
+        'aria-label': '函数代码 · 最多 12000 字符',
+        'aria-multiline': 'true',
+        'aria-keyshortcuts': 'Control+Enter Meta+Enter',
+        spellcheck: 'false',
+      }),
+      placeholder('在这里编写 Python 代码'),
+      lineNumbers(),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      history(),
+      python(),
+      syntaxHighlighting(defaultHighlightStyle),
+      indentUnit.of('    '),
+      EditorState.tabSize.of(4),
+      indentOnInput(),
+      bracketMatching(),
+      closeBrackets(),
+      autocompletion(),
+      // 补全菜单也会处理 Escape，仍要让下一个 Tab 能离开编辑器。
+      EditorView.domEventObservers({
+        keydown(event, editor) {
+          if (event.key === 'Escape') editor.setTabFocusMode(2000)
+        },
+      }),
+      keymap.of([
+        { key: 'Mod-Enter', run: () => { emit('run'); return true } },
+        ...closeBracketsKeymap,
+        ...defaultKeymap,
+        ...historyKeymap,
+        indentWithTab,
+      ]),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged) code.value = update.state.doc.toString()
+      }),
+    ],
+  })
+  view.focus()
+})
+
+watch(() => props.disabled, disabled => {
+  view?.dispatch({ effects: permissions.reconfigure(editable(disabled)) })
+})
+
+watch(code, value => {
+  if (!view || value === view.state.doc.toString()) return
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: value },
+    annotations: Transaction.addToHistory.of(false),
+  })
+})
+
+onBeforeUnmount(() => view?.destroy())
+</script>
+
+<template>
+  <div ref="host" class="python-source" />
+</template>
+
+<style scoped>
+.python-source {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.python-source:focus-within { outline: 2px solid var(--mint-strong); outline-offset: 2px; }
+.python-source :deep(.cm-editor) {
+  height: clamp(310px, 42vh, 540px);
+  border-radius: inherit;
+  overflow: hidden;
+  outline: none;
+}
+.python-source :deep(.cm-scroller) { font: 15px/1.65 Consolas, monospace; overflow: auto; }
+.python-source :deep(.cm-content) { padding-block: 12px; }
+.python-source :deep(.cm-line) { padding-inline: 12px; }
+.python-source :deep(.cm-gutters) { color: var(--muted); background: var(--canvas); border-color: var(--line); }
+.python-source :deep(.cm-activeLine), .python-source :deep(.cm-activeLineGutter) {
+  background: color-mix(in srgb, var(--mint-strong) 8%, transparent);
+}
+.python-source :deep(.cm-placeholder) { color: var(--muted); }
+</style>

@@ -170,6 +170,20 @@ class PracticeSubmissionTests(unittest.TestCase):
         self.provider.review_outcomes.append(review_draft(overall=outcome))
         return run_action(self.service, item, "review", attempt_id=self.latest(item).id, **changes)
 
+    def test_group_session_uses_its_own_examples_and_review(self):
+        item = self.service.create(1, 7, "python-group-csv", "1.0", 1, str(uuid4()))
+        item = run_action(self.service, item, "start")
+        item = run_action(self.service, item, "confirm")
+        outputs = {v["test_id"]: v["expected"] for v in item["template"]["public_output_vectors"]}
+        item = submit(self.service, item, code="def group_minutes(csv_text): return {}", declared_output=outputs)
+        comparison = item["current_attempt"]["feedback"]["submitted_output_match"]
+        self.assertTrue(comparison["matched"])
+        self.assertEqual([v["test_id"] for v in comparison["checks"]], ["G01", "G02"])
+        self.review(item)
+        for request in self.provider.requests:
+            self.assertIn("group_minutes", request.messages[0].content)
+            self.assertNotIn("summarize_records", request.messages[0].content)
+
     def test_practice_can_complete_without_any_model_call(self):
         item = create_session(self.service)
         item = run_action(self.service, item, "confirm")

@@ -17,7 +17,7 @@ from sqlalchemy import event, text
 from sqlalchemy.orm import Session, sessionmaker
 import uvicorn
 
-from app.api.deps import get_ai_service, get_db_session, get_workflow_execution_service
+from app.api.deps import get_ai_service, get_db_session
 from app.api.practice_deps import get_practice_service
 from app.core.config import get_security_settings
 from app.core.security import SecurityService
@@ -215,7 +215,6 @@ def application(engine, provider, readonly=False, application_only=False):
     app.dependency_overrides[get_db_session] = database_override
     app.dependency_overrides[get_practice_service] = practice_override
     app.dependency_overrides[get_ai_service] = blocked_ai
-    app.dependency_overrides[get_workflow_execution_service] = blocked_ai
 
     @app.middleware("http")
     async def narrow_requests(request, call_next):

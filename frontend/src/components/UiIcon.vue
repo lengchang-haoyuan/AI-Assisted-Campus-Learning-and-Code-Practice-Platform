@@ -10,10 +10,9 @@ import plus from '@/assets/campus-studio/icons/plus.svg'
 import close from '@/assets/campus-studio/icons/close.svg'
 import community from '@/assets/campus-studio/icons/community.svg'
 import workspace from '@/assets/campus-studio/icons/workspace.svg'
-import workflow from '@/assets/campus-studio/icons/workflow.svg'
 import profile from '@/assets/campus-studio/icons/profile.svg'
 
-const icons = { home, project, learning, data, more, search, arrow, plus, close, community, workspace, workflow, profile }
+const icons = { home, project, learning, data, more, search, arrow, plus, close, community, workspace, profile }
 defineProps<{ name: keyof typeof icons }>()
 </script>
 

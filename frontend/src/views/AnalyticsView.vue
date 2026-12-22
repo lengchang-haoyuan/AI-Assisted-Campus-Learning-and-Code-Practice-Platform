@@ -476,7 +476,7 @@ onMounted(() => {
 
         <div v-else class="analytics-report-placeholder">
           <strong>选择一段日期生成报告</strong>
-          <p>报告会结合学习记录、任务、项目、Workflow、AI 使用和社区活动。</p>
+          <p>报告会结合学习记录、任务、项目、AI 使用和社区活动。</p>
         </div>
       </section>
     </template>

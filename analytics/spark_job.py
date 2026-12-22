@@ -226,7 +226,7 @@ def run_job(spark, input_path, output_root, job_id, rule_version="quality-1.0", 
             for name in ("practice_session_facts", "practice_event_facts", "practice_advice_facts"):
                 counts[name] = spark.table(name).count()
                 tagged(spark.table(name)).write.mode("errorifexists").parquet(str(pending / "dwd" / name))
-            for name in ("ads_practice_events", "ads_practice_summary"):
+            for name in ("ads_practice_events", "ads_practice_summary", "ads_practice_templates"):
                 tagged(spark.table(name)).write.mode("errorifexists").parquet(str(pending / "ads" / name))
         for owner, answer in answers.items():
             if counts["record_facts"] < answer["records"]["valid_unique_rows"]:

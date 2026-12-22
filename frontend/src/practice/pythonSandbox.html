@@ -1,0 +1,22 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src data:; connect-src 'none'">
+<script>
+  // 只通过一次性专用通道回传结果，页面不监听来自草稿的全局消息。
+  window.addEventListener('message', (event) => {
+    if (event.source !== parent || !event.ports[0]) return
+    const { workerSource, ...request } = event.data
+    const port = event.ports[0]
+    const url = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(workerSource)
+    const failed = () => port.postMessage({ type: 'error', message: '无法启动 Python 线程，请检查浏览器设置。' })
+    try {
+      const worker = new Worker(url, { type: 'module' })
+      const channel = new MessageChannel()
+      channel.port1.onmessage = message => port.postMessage(message.data)
+      worker.onerror = failed
+      worker.postMessage(request, [channel.port2])
+      window.addEventListener('pagehide', () => worker.terminate(), { once: true })
+    } catch {
+      failed()
+    }
+  }, { once: true })
+</script>

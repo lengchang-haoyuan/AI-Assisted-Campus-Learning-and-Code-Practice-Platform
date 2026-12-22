@@ -271,7 +271,6 @@ class LearningReportRepository:
         request = AIRequest(
             user_id=user_id,
             project_id=None,
-            workflow_run_id=None,
             provider=provider,
             model=model,
             request_type="learning_report",

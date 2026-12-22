@@ -21,7 +21,7 @@ from app.models.practice import PracticeAttempt, PracticeEvent, PracticeSession,
 from app.practice.agent import PRACTICE_CONTEXT_FIELDS, PracticeGuidanceAgent, PracticeGuidanceOutput
 from app.practice.evidence import bind_review, initial_evidence
 from app.practice.review import PracticeReviewResult, PRACTICE_REVIEW_SCHEMA_VERSION
-from app.practice.templates import get_template
+from app.practice.templates import ACTIVE_TEMPLATES, public_template
 from app.repositories.practice import PracticeRepository
 from app.services.ai import raise_ai_application_error
 
@@ -42,8 +42,8 @@ class PracticeService:
 
     def create(self, owner_id: int, project_id: int, template_id: str,
                template_version: str, expected_context_version: int, request_key: str) -> dict:
-        if (template_id, template_version) != ("python-learning-csv", "1.0"):
-            raise HTTPException(422, "本阶段只支持固定CSV模板1.0")
+        if (template_id, template_version) not in ACTIVE_TEMPLATES:
+            raise HTTPException(422, "该题目或版本不可用于创建新实践")
         payload = {"template_id": template_id, "template_version": template_version,
                    "expected_context_version": expected_context_version}
         with self.repo.transaction():
@@ -103,7 +103,7 @@ class PracticeService:
                 "request_key": request_key, "code": code,
                 "declared_output": declared_output, "self_statement": self_statement})
         except ValidationError as exc:
-            raise HTTPException(422, "提交结构、代码或声明输出不符合固定练习要求") from exc
+            raise HTTPException(422, "提交结构、代码或声明输出不符合练习要求") from exc
         request_key = validated.request_key
         project_id = self.repo.get_session_project_id(session_id, owner_id)
         with self.repo.transaction():
@@ -132,7 +132,7 @@ class PracticeService:
             attempt = PracticeAttempt(id=attempt_id, session_id=item.id, step_key="implement",
                 attempt_no=attempt_no, request_key=request_key, code_text=code,
                 declared_output=deepcopy(declared_output), self_statement=self_statement, status="submitted",
-                feedback=initial_evidence(attempt_id=attempt_id, attempt_no=attempt_no,
+                feedback=initial_evidence(template_id=item.template_id, attempt_id=attempt_id, attempt_no=attempt_no,
                     template_version=item.template_version, context_version=item.context_version,
                     submitted_revision=expected_revision, self_statement=self_statement,
                     declared_output=declared_output))
@@ -515,7 +515,7 @@ class PracticeService:
             "context_version", "context_snapshot", "current_step_key", "revision",
             "active_operation_id", "active_action", "active_ai_request_id", "step_outputs", "created_at", "updated_at")
         data = {key: deepcopy(getattr(item, key)) for key in fields}
-        data.update(status=item.status.value, template=get_template(), attempts=[], outputs={},
+        data.update(status=item.status.value, template=public_template(item.template_id, item.template_version), attempts=[], outputs={},
                     replayed=replayed, detached=detached, model_request=None, action_result=None)
         attempts = self.repo.list_attempts(item.id)
         current = max(attempts, key=lambda entry: entry.attempt_no, default=None)

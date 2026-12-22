@@ -14,6 +14,7 @@ import type { OfflineBatchDetailV2, OfflineRecommendation, RecommendationApplica
 
 const props = defineProps<{ batch: OfflineBatchDetailV2 }>()
 const auth = useAuthStore()
+const taskNames: Record<string, string> = { 'python-group-csv': '分组时长统计', 'python-learning-csv': '学习记录清洗' }
 const practice = computed(() => props.batch.topic_summary.practice)
 const selected = shallowRef<OfflineRecommendation | null>(null)
 const projects = shallowRef<ProjectResponse[]>([])
@@ -99,6 +100,24 @@ const comparison = { matched: '声明值一致', mismatched: '声明值不一致
   <section class="offline-practice" aria-labelledby="practice-analysis-title" :data-practice-batch="batch.batch_id">
     <div class="offline-section-heading"><div><h2 id="practice-analysis-title">这段实践做了什么</h2><p>会话按创建日进入本周期，状态取同一快照，动作只统计截止前的本周期事件。</p></div></div>
     <dl class="offline-practice-measures"><div v-for="[label, value] in measures" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div></dl>
+    <section class="practice-by-template">
+      <h3>按题目查看提交与审阅</h3>
+      <p>{{ batch.period_start }} 至 {{ batch.period_end }} · 发布于 {{ formatBatchInstant(batch.published_at, batch.business_timezone) }}</p>
+      <p v-if="!practice.by_template">此历史批次未提供分题统计。</p>
+      <template v-else>
+        <p>截至快照累计 {{ practice.attempt_count }} 个提交版本。提交至少两版计为多次提交，本人审阅并结束后计入已结束。</p>
+        <table v-if="practice.by_template.length">
+          <thead><tr><th>题目与版本</th><th>会话</th><th>已提交</th><th>多次提交</th><th>已结束</th></tr></thead>
+          <tbody>
+            <tr v-for="row in practice.by_template" :key="row.template_id + row.template_version">
+              <th scope="row">{{ taskNames[row.template_id] ?? row.template_id }} v{{ row.template_version }}</th>
+              <td>{{ row.session_count }}</td><td>{{ row.submitted_count }}</td>
+              <td>{{ row.multiple_count }}</td><td>{{ row.reviewed_count }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
+    </section>
     <div class="offline-practice-action-chart" :data-practice-action-chart="batch.batch_id">
       <h3>本周期实践动作</h3>
       <EChartPanel :option="actionChart" :empty="practice.session_count === 0" empty-text="本周期没有实践会话样本。" ariaLabel="实际提交、AI请求、本人审阅结束、取消和恢复的次数" />
@@ -112,7 +131,7 @@ const comparison = { matched: '声明值一致', mismatched: '声明值不一致
       <article v-for="session in practice.sessions" :key="session.session_id" class="offline-practice-session" :data-session-id="session.session_id">
         <div class="offline-insight__title"><h3>会话 {{ session.session_id.slice(0, 8) }} · {{ session.current_step_key === 'implement' ? '代码实践' : '理解任务' }}</h3><span>{{ PRACTICE_STATUS[session.status] }}</span></div>
         <p>{{ session.template_id }} / {{ session.template_version }} · 截至快照共{{ session.attempt_count }}份提交 · 资料 v{{ session.context_version }} · 会话 v{{ session.revision }}</p>
-        <dl><div><dt>自我声明</dt><dd>{{ declared(session.self_statement) }}</dd></div><div><dt>输出值核对</dt><dd>{{ comparison[session.output_comparison] }}，未执行代码</dd></div><div><dt>AI 建议来源</dt><dd>{{ session.advice.length }} 条模型报告类别引用</dd></div><div><dt>本人审阅</dt><dd>{{ session.personal_reviewed ? '已审阅本次材料' : '尚未记录审阅' }}</dd></div><div><dt>教师确认</dt><dd>{{ session.teacher_confirmation === null ? '未知 / 未提供' : session.teacher_confirmation ? '已有正式来源' : '正式来源未确认' }}</dd></div></dl>
+        <dl><div><dt>自我声明</dt><dd>{{ declared(session.self_statement) }}</dd></div><div><dt>输出值核对</dt><dd>{{ comparison[session.output_comparison] }}，仅核对提交的声明值</dd></div><div><dt>AI 建议来源</dt><dd>{{ session.advice.length }} 条模型报告类别引用</dd></div><div><dt>本人审阅</dt><dd>{{ session.personal_reviewed ? '已审阅本次材料' : '尚未记录审阅' }}</dd></div><div><dt>教师确认</dt><dd>{{ session.teacher_confirmation === null ? '未知 / 未提供' : session.teacher_confirmation ? '已有正式来源' : '正式来源未确认' }}</dd></div></dl>
         <RouterLink :to="{ path: `/projects/${session.project_id}/practice`, query: { session: session.session_id } }">查看会话与提交历史</RouterLink>
       </article>
     </details>
@@ -140,3 +159,10 @@ const comparison = { matched: '声明值一致', mismatched: '声明值不一致
     </article>
   </section>
 </template>
+
+<style scoped>
+.practice-by-template { margin-block: 1.5rem; overflow-x: auto; }
+.practice-by-template table { width: 100%; border-collapse: collapse; }
+.practice-by-template :is(th, td) { padding: 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.practice-by-template th:first-child { text-align: left; }
+</style>

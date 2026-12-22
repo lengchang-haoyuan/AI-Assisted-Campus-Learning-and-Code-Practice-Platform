@@ -1,4 +1,4 @@
-import type { JsonObject } from '@/types/workflow'
+import type { JsonObject } from '@/types/json'
 
 export type PracticeStatus = 'ready' | 'running' | 'waiting_submission' | 'waiting_revision' | 'waiting_confirmation' | 'failed' | 'cancelled' | 'completed'
 export type PracticeAction = 'start' | 'hint' | 'explain' | 'review' | 'continue' | 'cancel' | 'resume' | 'confirm'
@@ -54,6 +54,7 @@ export interface PracticeTemplate {
   template_version: string
   title: string
   function_signature: string
+  starter_code: string
   task: string
   output_fields: string[]
   output_contract: Record<string, string>

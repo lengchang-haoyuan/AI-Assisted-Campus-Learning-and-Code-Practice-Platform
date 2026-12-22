@@ -1,4 +1,7 @@
 from copy import deepcopy
+from typing import Literal
+
+TemplateId = Literal["python-learning-csv", "python-group-csv"]
 
 TEMPLATE_ID = "python-learning-csv"
 TEMPLATE_VERSION = "1.0"
@@ -94,6 +97,47 @@ _TEMPLATE: dict[str, object] = {
 }
 
 
-def get_template() -> dict[str, object]:
-    """返回可安全序列化的固定模板副本；预览不访问模型或业务记录。"""
-    return deepcopy(_TEMPLATE)
+_GROUP = deepcopy(_TEMPLATE)
+_GROUP.update(
+    template_id="python-group-csv",
+    title="Python CSV 分组时长统计",
+    function_signature="group_minutes(csv_text: str) -> dict",
+    task=(
+        "输入语法良好的 CSV。缺少 category 或 duration_minutes 表头时抛出 ValueError。"
+        "逐行去除两列首尾空白，类别只接受 study 和 practice。分钟留空为未知，"
+        "否则须可用 int 解析且在 0 至 1440 之间。类别或分钟非法的行只计一次无效，"
+        "其余行按类别累计已知分钟，并统计已知和未知行数。重复行独立处理。"
+        "只返回以下五个整数字段，无有效行时全部为 0。函数不读写文件、不联网。"
+    ),
+    output_contract={
+        "study_minutes": "study 类别的已知分钟之和。",
+        "practice_minutes": "practice 类别的已知分钟之和。",
+        "known_count": "两类有效行中分钟已知的行数，包含 0 分钟。",
+        "missing_count": "两类有效行中分钟为空白的行数。",
+        "invalid_count": "类别或分钟不符合要求的行数。",
+    },
+    public_output_vectors=[
+        {"test_id": "G01", "input_csv": "category,duration_minutes\nstudy,15\npractice,20\nstudy,5\npractice,0\nstudy,\n",
+         "expected": {"study_minutes": 20, "practice_minutes": 20, "known_count": 4, "missing_count": 1, "invalid_count": 0}},
+        {"test_id": "G02", "input_csv": "category,duration_minutes\nother,5\npractice,-1\nstudy,1441\n practice ,1440\n",
+         "expected": {"study_minutes": 0, "practice_minutes": 1440, "known_count": 1, "missing_count": 0, "invalid_count": 3}},
+    ],
+)
+_GROUP["output_fields"] = list(_GROUP["output_contract"])
+_GROUP["criteria"][1]["name"] = "CSV 解析、类别与分钟校验"
+_GROUP["criteria"][3]["name"] = "按 study 和 practice 分别累加有效分钟，检查类别串算或漏算"
+_GROUP["steps"][0]["goal"] = "理解类别约束、分组累加规则和未知分钟的处理。"
+
+# 已有会话按原版本回放。停用时只从可选目录移除，保留历史定义。
+_TEMPLATES = {(t["template_id"], t["template_version"]): t for t in (_TEMPLATE, _GROUP)}
+ACTIVE_TEMPLATES = tuple(_TEMPLATES)
+
+
+def get_template(template_id: str = TEMPLATE_ID, template_version: str = TEMPLATE_VERSION) -> dict:
+    return deepcopy(_TEMPLATES[template_id, template_version])
+
+
+def public_template(template_id: str, template_version: str) -> dict:
+    task = get_template(template_id, template_version)
+    task["starter_code"] = f"def {task['function_signature']}:\n    pass\n"
+    return task

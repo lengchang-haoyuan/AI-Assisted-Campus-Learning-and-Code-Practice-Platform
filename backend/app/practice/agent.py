@@ -6,7 +6,7 @@ from pydantic import Field, field_validator
 from app.agents.base import AgentResult, BaseAgent
 from app.agents.schemas import AgentSchema, normalize_text_list, validate_safe_text
 from app.context.project_context import ProjectContext
-from app.practice.templates import get_template
+from app.practice.templates import TemplateId, get_template
 
 PRACTICE_CONTEXT_FIELDS = frozenset(
     {
@@ -27,7 +27,7 @@ GuidanceItem = Annotated[str, Field(min_length=1, max_length=500)]
 
 
 class PracticeGuidanceInput(AgentSchema):
-    template_id: Literal["python-learning-csv"]
+    template_id: TemplateId
     template_version: Literal["1.0"]
     step_key: Literal["understand", "implement"]
     action: Literal["start", "hint", "explain", "continue"]
@@ -65,8 +65,11 @@ class PracticeGuidanceAgent(BaseAgent):
         "仅提供指导，不运行学生代码，不声称执行过代码、测试通过、教师已确认或学生已完成。"
         "checks 是建议学生自行核对的项目，不是已执行的验证。"
         "固定模板如下：\n"
-        + json.dumps(get_template(), ensure_ascii=False, separators=(",", ":"))
     )
+
+    def _instruction_for(self, input_data: PracticeGuidanceInput) -> str:
+        task = get_template(input_data.template_id, input_data.template_version)
+        return self.role_instruction + json.dumps(task, ensure_ascii=False, separators=(",", ":"))
 
     async def run(
         self,

@@ -4,8 +4,9 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
+from app.practice.templates import TemplateId
 from app.models.practice import PracticeSessionStatus
 from app.practice.review import CriterionId, IssueType
 from app.schemas.learning import normalize_optional_text
@@ -33,7 +34,7 @@ class AdviceReference(StrictModel):
 class PracticeSessionFact(StrictModel):
     session_id: UUID
     project_id: int = Field(ge=1)
-    template_id: Literal["python-learning-csv"]
+    template_id: TemplateId
     template_version: Literal["1.0"]
     context_version: int = Field(ge=1)
     revision: int = Field(ge=1)
@@ -53,6 +54,15 @@ class PracticeSessionFact(StrictModel):
     advice: list[AdviceReference] = Field(max_length=600)
 
 
+class TemplateStats(StrictModel):
+    template_id: TemplateId
+    template_version: Literal["1.0"]
+    session_count: Count
+    submitted_count: Count
+    multiple_count: Count
+    reviewed_count: Count
+
+
 class PracticeSummary(StrictModel):
     semantics: Literal["advisory_process"] = "advisory_process"
     cohort_rule: Literal["sessions_created_in_window;state_at_snapshot;events_in_window_before_cutoff"]
@@ -68,6 +78,15 @@ class PracticeSummary(StrictModel):
     resume_count: Count
     teacher_confirmation_count: Count | None
     sessions: list[PracticeSessionFact] = Field(max_length=500)
+    by_template: list[TemplateStats] | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_summary(self, handler):
+        # 旧批次重放时与原始 ADS 逐字段比较，不能补写一个空字段。
+        data = handler(self)
+        if self.by_template is None:
+            data.pop("by_template", None)
+        return data
 
 
 class RecommendationCandidate(StrictModel):
@@ -76,7 +95,7 @@ class RecommendationCandidate(StrictModel):
     source: Literal["ai_report"]
     session_id: UUID
     project_id: int
-    template_id: Literal["python-learning-csv"]
+    template_id: TemplateId
     template_version: Literal["1.0"]
     context_version: int
     session_revision: int

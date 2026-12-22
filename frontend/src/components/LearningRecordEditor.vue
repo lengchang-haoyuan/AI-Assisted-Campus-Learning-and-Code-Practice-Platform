@@ -87,7 +87,8 @@ function submit(): void {
       <label class="field">
         记录类型
         <select v-model="form.recordType">
-          <option value="study">自主学习</option><option value="project">项目实践</option><option value="workflow">工作流</option>
+          <option value="study">自主学习</option><option value="project">项目实践</option>
+          <option v-if="initialValue?.record_type === 'workflow'" value="workflow">工作流（历史记录）</option>
           <option value="ai">AI 辅助</option><option value="course">课程学习</option><option value="task">任务复盘</option>
         </select>
       </label>

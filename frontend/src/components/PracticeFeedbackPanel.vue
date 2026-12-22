@@ -8,7 +8,7 @@ function time(value: string): string { return new Date(value).toLocaleString('zh
   <section class="practice-evidence" aria-label="所选提交的五类证据">
     <header><h2>提交 {{ attempt.attempt_no }} 的审阅材料</h2><p>每一项保留自己的来源。本人结束仅记录审阅这份材料。</p></header>
     <section><h3>自我声明</h3><p>{{ attempt.feedback.self_statement.value === null ? '未提供自测声明' : attempt.feedback.self_statement.value ? '本人声明已完成自测' : '本人声明尚未完成自测' }}</p></section>
-    <section><h3>输出值核对</h3><p>{{ attempt.feedback.submitted_output_match.matched ? '声明值与公开样例一致' : '声明值缺失或与公开样例不一致' }}。平台未运行代码。</p>
+    <section><h3>输出值核对</h3><p>{{ attempt.feedback.submitted_output_match.matched ? '声明值与公开样例一致' : '声明值缺失或与公开样例不一致' }}。服务端仅核对提交的声明值。</p>
       <ul><li v-for="check in attempt.feedback.submitted_output_match.checks" :key="check.test_id">{{ check.test_id }}：{{ check.matched ? '声明值一致' : '声明值缺失或不一致' }}</li></ul>
     </section>
     <section><h3>AI 辅助建议 <span v-if="fake" class="practice-source">Fake 工程演示</span></h3>

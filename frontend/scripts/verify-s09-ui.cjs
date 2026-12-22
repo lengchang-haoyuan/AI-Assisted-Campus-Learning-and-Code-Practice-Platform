@@ -10,9 +10,10 @@ const mode = process.argv[2] || 'mock'
 const resumeTail = mode === 'real' && process.env.S09_TAIL_ONLY === '1'
 assert(['mock', 'real', 'restart'].includes(mode))
 const output = path.join(root, '开发相关文档/阶段报告/AI大数据改造/V2/S09-证据', mode)
-const url = 'http://127.0.0.1:4197'
+const url = process.env.SCHOLARHUB_FRONTEND_URL || 'http://127.0.0.1:4197'
 const api = 'http://127.0.0.1:56593/api/v1'
-const template = JSON.parse(execFileSync(path.join(root, 'backend/.venv/Scripts/python.exe'), ['-B', '-X', 'utf8', '-c', 'import json; from app.practice.templates import get_template; print(json.dumps(get_template(),ensure_ascii=False))'], { cwd: path.join(root, 'backend'), encoding: 'utf8' }))
+const templates = JSON.parse(execFileSync(path.join(root, 'backend/.venv/Scripts/python.exe'), ['-B', '-X', 'utf8', '-c', 'import json; from app.practice.templates import ACTIVE_TEMPLATES, public_template; print(json.dumps([public_template(*k) for k in ACTIVE_TEMPLATES],ensure_ascii=False))'], { cwd: path.join(root, 'backend'), encoding: 'utf8' }))
+const [template, groupTask] = templates
 const now = new Date().toISOString()
 const project = id => ({ id, name: `S09 ${mode} 步骤式实践`, description: '用 CSV 练习逐行校验与统计，保留自己的提交过程。', difficulty: 'beginner', status: 'not_started', tags: [], language: 'Python', framework: null, frontend: null, backend: null, database: null, requirements: [], output_requirement: '提交纯函数及可选的自测记录', progress: 0, created_at: now, updated_at: now })
 const values = id => ({ project_name: project(id).name, difficulty: 'beginner', language: 'Python', framework: null, frontend: null, backend: null, database: null, requirements: [], output_requirement: project(id).output_requirement, architecture: null, features: [], constraints: [], extensions: {} })
@@ -30,23 +31,15 @@ const code2 = '# S09 version 2\ndef summarize_records(csv_text: str) -> dict:\n 
 
 async function installMock(page) {
   const contexts = { 701: ctx(701), 702: ctx(702) }, sessions = new Map()
-  let conflict = false, heldReview = null, releaseReview, heldContext = null, candidateMode = false
+  let conflict = false, heldReview = null, releaseReview, heldContext = null
   const goals = {}
   const response = (route, data, status = 200) => route.fulfill({ status, json: clone(data) })
   await page.route('**/api/v1/**', async route => {
     const req = route.request(), pathname = new URL(req.url()).pathname.replace('/api/v1', ''), body = req.postDataJSON()
     calls.push({ path: pathname, method: req.method(), action: body?.action })
+    if (pathname === '/practice-templates') return response(route, templates)
     if (pathname === '/users/me') return response(route, { id: 3, username: 's09_fixture', email: 's09@example.invalid', is_active: true, created_at: now })
     if (pathname === '/campus/me') return response(route, { membership: null })
-    const workflow = { id: 999, name: 'Mock候选来源', project: { id: 701, name: project(701).name }, version: 1 }
-    if (pathname === '/workflows') return response(route, { items: candidateMode ? [workflow] : [], total: candidateMode ? 1 : 0, page: 1, page_size: 20, total_pages: candidateMode ? 1 : 0 })
-    if (pathname === '/workflows/999/graph') return response(route, { workflow, edges: [], nodes: [{ id: 9991, workflow_id: 999, node_key: 'requirements', node_type: 'requirements_analysis', status: 'success', context_version: contexts[701].version, config: { context_writes: ['features'] } }] })
-    if (pathname === '/workflows/999/runs') return response(route, { items: [{ id: 9992, workflow_id: 999, status: 'completed', context_version: contexts[701].version, nodes: [{ node_id: 9991, node_key: 'requirements', node_type: 'requirements_analysis', request_id: 9993, status: 'completed', result: { result_type: 'requirements_analysis', summary: 'Mock候选，仅验证批准交互', features: ['自行批准的功能候选'], constraints: [], requirements: [{ title: '候选需求', description: '仅测试数据', acceptance_criteria: ['手动选择'] }] } }] }], total_pages: 1 })
-    if (pathname === '/workflows/999/nodes/9991/context/write') {
-      assert.equal(body.expected_version, contexts[701].version); assert.deepEqual(Object.keys(body.values), ['features'])
-      contexts[701].values.features = body.values.features; contexts[701].version++
-      return response(route, { context: contexts[701], changed_fields: ['features'], stale_node_ids: [] })
-    }
     const p = pathname.match(/^\/projects\/(\d+)(?:\/(.*))?$/)
     if (p) {
       const id = Number(p[1]), tail = p[2]
@@ -62,6 +55,7 @@ async function installMock(page) {
       }
       if (tail === 'practice-sessions') {
         if (req.method() === 'GET') return response(route, [...sessions.values()].filter(item => item.project_id === id).reverse())
+        const template = templates.find(t => t.template_id === body.template_id && t.template_version === body.template_version)
         const item = { id: randomUUID(), owner_user_id: 3, project_id: id, template_id: template.template_id, template_version: '1.0', context_version: contexts[id].version, context_snapshot: { version: contexts[id].version, values: contexts[id].values }, current_step_key: 'understand', status: 'ready', revision: 1, template, attempts: [], current_attempt: null, outputs: {}, active_result: null, active_action: null, model_request: null, created_at: now, updated_at: now }
         sessions.set(item.id, item); return response(route, item, 201)
       }
@@ -74,7 +68,7 @@ async function installMock(page) {
       if (match[2] === 'attempts') {
         item.attempts.forEach(a => { a.is_current = false; a.can_confirm = false; a.candidate_stale = true })
         const attempt = { id: randomUUID(), attempt_no: item.attempts.length + 1, step_key: 'implement', status: 'submitted', code: body.code, declared_output: body.declared_output, self_statement: body.self_statement, is_current: true, candidate_stale: false, can_confirm: true, operation_id: null, ai_request_id: null, created_at: now, reviewed_at: null }
-        attempt.feedback = { schema_version: 'practice-feedback/1.0', binding: { attempt_id: attempt.id, attempt_no: attempt.attempt_no, template_version: '1.0', context_version: item.context_version, submitted_revision: item.revision + 1 }, self_statement: { source: 'student_declaration', value: body.self_statement }, submitted_output_match: { source: 'server_fixed_value_comparison', matched: false, checks: template.public_output_vectors.map(v => ({ test_id: v.test_id, matched: false })), code_executed: false }, ai_static_review: null, personal_confirmation: null, teacher_confirmation: null }
+        attempt.feedback = { schema_version: 'practice-feedback/1.0', binding: { attempt_id: attempt.id, attempt_no: attempt.attempt_no, template_version: '1.0', context_version: item.context_version, submitted_revision: item.revision + 1 }, self_statement: { source: 'student_declaration', value: body.self_statement }, submitted_output_match: { source: 'server_fixed_value_comparison', matched: false, checks: item.template.public_output_vectors.map(v => ({ test_id: v.test_id, matched: false })), code_executed: false }, ai_static_review: null, personal_confirmation: null, teacher_confirmation: null }
         item.attempts.push(attempt); item.current_attempt = attempt; item.status = 'waiting_confirmation'; item.active_result = item.model_request = null; item.revision++
         return response(route, item, 201)
       }
@@ -89,7 +83,7 @@ async function installMock(page) {
         if (action === 'review') {
           if (item.current_attempt.code.includes('FAIL_ADVICE')) { item.status = 'failed'; item.model_request.status = 'failed'; item.model_request.error_code = 'upstream_error'; item.current_attempt.feedback.review_error = { source: 'ai_static_review', code: 'upstream_error', ai_request_id: item.model_request.id } }
           else {
-            const review = { summary: 'Fake：返回字段可进一步自查。', overall: 'needs_changes', criteria: template.criteria.map(c => ({ criterion_id: c.criterion_id, verdict: 'unknown', reason: 'Fake 工程样例；信息不足，建议自行核对。', issue_type: null, evidence_span: null, suggested_self_test: '核对公开输入和五字段', next_action: '自行决定是否修改' })) }
+            const review = { summary: 'Fake：返回字段可进一步自查。', overall: 'needs_changes', criteria: item.template.criteria.map(c => ({ criterion_id: c.criterion_id, verdict: 'unknown', reason: 'Fake 工程样例；信息不足，建议自行核对。', issue_type: null, evidence_span: null, suggested_self_test: '核对公开输入和五字段', next_action: '自行决定是否修改' })) }
             item.current_attempt.feedback.ai_static_review = { source: 'ai_static_review', ai_request_id: item.model_request.id, operation_id: randomUUID(), review, code_executed: false }; item.current_attempt.ai_request_id = item.model_request.id
           }
           if (item.current_attempt.code.includes('HOLD_ADVICE')) {
@@ -103,10 +97,151 @@ async function installMock(page) {
     }
     throw new Error(`unexpected_mock_endpoint:${req.method()}:${pathname}`)
   })
-  return { contexts, sessions, goal: (id, value) => { goals[id] = value }, conflict: () => { conflict = true }, release: () => releaseReview?.(), held: () => Boolean(heldReview), candidates: () => { candidateMode = true }, holdContext: id => { let release, entered; const promise = new Promise(resolve => { release = resolve }), ready = new Promise(resolve => { entered = resolve }); heldContext = { id, promise, entered }; return { release, ready } } }
+  return { contexts, sessions, goal: (id, value) => { goals[id] = value }, conflict: () => { conflict = true }, release: () => releaseReview?.(), held: () => Boolean(heldReview), holdContext: id => { let release, entered; const promise = new Promise(resolve => { release = resolve }), ready = new Promise(resolve => { entered = resolve }); heldContext = { id, promise, entered }; return { release, ready } } }
+}
+
+async function replaceCode(page, code) {
+  const editor = page.getByRole('textbox', { name: /函数代码/ })
+  await editor.focus()
+  await editor.press('Control+a')
+  await page.keyboard.insertText(code)
+}
+
+async function checkPython(page) {
+  const mock = await installMock(page)
+  const button = name => page.getByRole('button', { name, exact: true })
+  await page.goto(url + '/projects/701/ai')
+  await page.getByRole('textbox', { name: '交付要求', exact: true }).fill('CSV 统计结果')
+  await button('保存 Context v1').click()
+  await page.getByRole('link', { name: '进入编程实践', exact: true }).click()
+  await button('创建新实践').click()
+  page.once('dialog', dialog => dialog.accept())
+  await button('请求本步 AI 说明').click()
+  await page.getByText('Fake 工程说明', { exact: true }).waitFor()
+  await page.getByText('逐行区分未知分钟和已知零', { exact: true }).waitFor()
+  await page.getByText('核对公开 T01/T04', { exact: true }).waitFor()
+  await page.getByRole('checkbox', { name: /我已阅读本次任务说明/ }).check()
+  await button('已阅读，开始实现').click()
+  await button('编写与运行代码').click()
+  const editor = page.getByRole('textbox', { name: /函数代码/ })
+  const output = page.getByRole('region', { name: '运行结果' })
+  const requests = calls.length
+  async function run(code, expected) {
+    await replaceCode(page, code)
+    await button('运行代码').click()
+    await output.getByText(expected).first().waitFor({ timeout: 50000 })
+  }
+  await editor.press('Control+a')
+  await editor.pressSequentially('pri')
+  await editor.press('Control+Space')
+  await page.getByRole('option', { name: 'print', exact: true }).waitFor()
+  await editor.press('Escape')
+  await replaceCode(page, 'if True:')
+  await editor.press('Enter')
+  await page.keyboard.insertText('print("你好，Python")')
+  await editor.press('Control+Enter')
+  await output.getByText('你好，Python').waitFor({ timeout: 50000 })
+  await replaceCode(page, 'x'.repeat(12001))
+  await page.getByText(/请将代码缩短/).waitFor()
+  assert(await button('运行代码').isDisabled())
+  assert(await button('保存为新的提交').isDisabled())
+  await run('print(1 / 0)', /ZeroDivisionError/)
+  await run('while True: pass', '正在运行…')
+  await button('停止运行').click()
+  await output.getByText(/已停止运行/).waitFor()
+  await page.getByLabel('运行方式').selectOption('samples')
+  await run(code1, /通过 0 \/ 2/)
+  const outputs = Object.fromEntries(template.public_output_vectors.map(test => [test.input_csv, test.expected]))
+  const fixtureCode = [
+    'calls = 0',
+    'def summarize_records(csv_text):',
+    '    global calls',
+    '    calls += 1',
+    '    assert calls == 1',
+    '    return ' + JSON.stringify(outputs) + '[csv_text]',
+    'if __name__ == "__main__":',
+    '    print(input())',
+  ].join('\n')
+  await run(fixtureCode, /通过 2 \/ 2/)
+  await page.getByLabel('运行方式').selectOption('csv')
+  await button('运行代码').click()
+  await output.getByText(/"known_minutes": 30/).waitFor()
+  await page.getByLabel('运行方式').selectOption('script')
+  await page.getByText('标准输入（可选）').click()
+  await page.getByRole('textbox', { name: '标准输入' }).fill('脚本入口')
+  await button('运行代码').click()
+  await output.getByText('脚本入口').waitFor()
+  await replaceCode(page, code2)
+  await output.getByText('等待运行').waitFor()
+  assert.equal(calls.length, requests, '本地自测期间不应调用业务接口')
+  const disclosure = page.getByText('附上自测声明与输出（可选）')
+  const declaration = page.getByLabel('自测声明（本人提供）')
+  const declared = page.getByLabel(/声明输出 JSON/)
+  await disclosure.click()
+  await declared.fill('{"T01": {"record_count": 3}}')
+  await declaration.selectOption('true')
+  await button('保存为新的提交').click()
+  await page.getByText('提交 1 的审阅材料').waitFor()
+  assert.equal(calls.filter(call => call.path.endsWith('/attempts')).length, 1)
+  assert.equal(await page.getByLabel('所选提交代码').textContent(), code2)
+  await button('修改并追加新版本').click()
+  await disclosure.click()
+  assert.equal(await declared.inputValue(), '')
+  assert.equal(await declaration.inputValue(), 'unset')
+  await declared.fill('{"T01": {}}')
+  await declaration.selectOption('true')
+  await replaceCode(page, code1)
+  await page.getByText(/原自测声明和输出已清空/).waitFor()
+  assert.equal(await declared.inputValue(), '')
+  assert.equal(await declaration.inputValue(), 'unset')
+  await button('保存为新的提交').click()
+  await page.getByText('提交 2 的审阅材料').waitFor()
+  const [first, second] = [...mock.sessions.values()][0].attempts
+  assert.equal(first.self_statement, true)
+  assert.deepEqual(first.declared_output, { T01: { record_count: 3 } })
+  assert.equal(second.self_statement, null)
+  assert.deepEqual(second.declared_output, {})
+  assert.equal(second.code, code1)
+  const previous = [...mock.sessions.keys()][0]
+  await page.getByLabel('选择新实践题目').selectOption({ index: 1 })
+  await button('创建新实践').click()
+  await page.getByRole('checkbox', { name: /我已阅读本次任务说明/ }).check()
+  await button('已阅读，开始实现').click()
+  await button('编写与运行代码').click()
+  await editor.getByText(/group_minutes/).first().waitFor()
+  await page.getByLabel('运行方式').selectOption('samples')
+  await run('def group_minutes(csv_text): return {}', /通过 0 \/ 2/)
+  const groups = Object.fromEntries(groupTask.public_output_vectors.map(t => [t.input_csv, t.expected]))
+  await run('def group_minutes(csv_text): return ' + JSON.stringify(groups) + '[csv_text]', /通过 2 \/ 2/)
+  await button('保存为新的提交').click()
+  await page.getByText('提交 1 的审阅材料').waitFor()
+  await page.getByRole('checkbox', { name: /我已审阅当前提交/ }).check()
+  await button('已审阅，结束本次实践').click()
+  await page.getByText(/本人已审阅，本次实践已结束/).waitFor()
+  await page.getByLabel('实践历史').selectOption(previous)
+  await page.getByText('提交 2 的审阅材料').waitFor()
+  assert.equal(await page.getByLabel('所选提交代码').textContent(), code1)
+  await page.goto(url + '/workflows/1')
+  await page.waitForURL('**/projects')
 }
 
 async function main() {
+  if (mode === 'mock' && process.argv.includes('--python')) {
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.SCHOLARHUB_BROWSER_PATH })
+    try {
+      const page = await browser.newPage()
+      page.on('pageerror', error => errors.push(error.message))
+      await page.addInitScript(() => {
+        if (window === window.top) sessionStorage.setItem('scholarhub.access_token', 's09-mock')
+      })
+      await checkPython(page)
+      assert.deepEqual(errors, [])
+      console.log('项目资料保存、模拟 AI 讲解、Python 运行与停止、样例核对、独立提交和旧链接跳转通过')
+    } finally {
+      await browser.close()
+    }
+    return
+  }
   fs.mkdirSync(output, { recursive: true })
   if (fs.existsSync(path.join(output, 'results.json')) && mode === 'mock') {
     let previous = 1
@@ -124,7 +259,9 @@ async function main() {
     const page = await context.newPage()
     page.on('pageerror', e => errors.push(e.message))
     page.on('dialog', d => d.accept())
-    await page.addInitScript(token => { sessionStorage.setItem('scholarhub.access_token', token) }, mode === 'mock' ? 's09-mock' : process.env.S09_TOKEN)
+    await page.addInitScript(token => {
+      if (window === window.top) sessionStorage.setItem('scholarhub.access_token', token)
+    }, mode === 'mock' ? 's09-mock' : process.env.S09_TOKEN)
     const mock = mode === 'mock' ? await installMock(page) : null
     let projectId = mode === 'mock' ? 701 : Number(process.env.S09_PROJECT)
     assert(Number.isSafeInteger(projectId))
@@ -147,16 +284,16 @@ async function main() {
       await page.getByRole('button', { name: '请求本步 AI 说明', exact: true }).click()
       await page.getByRole('checkbox', { name: '我已阅读本次任务说明，准备自行实现' }).check()
       await page.getByRole('button', { name: '已阅读，开始实现', exact: true }).click()
-      await page.getByRole('button', { name: '填写代码提交', exact: true }).waitFor()
+      await page.getByRole('button', { name: '编写与运行代码', exact: true }).waitFor()
       return currentSession()
     }
     const submit = async code => {
-      await page.getByRole('button', { name: /填写代码提交|修改并追加新版本/ }).click()
-      await page.getByRole('textbox', { name: '函数代码 · 最多 12000 字符' }).fill(code)
+      await page.getByRole('button', { name: /编写与运行代码|修改并追加新版本/ }).click()
+      await replaceCode(page, code)
       await page.getByRole('button', { name: '保存为新的提交', exact: true }).click()
       await page.getByRole('button', { name: '已审阅，结束本次实践', exact: true }).waitFor()
     }
-    const finish = async () => { await page.getByRole('checkbox', { name: /我已审阅当前提交/ }).check(); await page.getByRole('button', { name: '已审阅，结束本次实践', exact: true }).click(); await page.getByText('本人已审阅，本次实践已结束。可以查看和复制历史提交。', { exact: true }).waitFor() }
+    const finish = async () => { await page.getByRole('checkbox', { name: /我已审阅当前提交/ }).check(); await page.getByRole('button', { name: '已审阅，结束本次实践', exact: true }).click(); await page.getByText(/本人已审阅，本次实践已结束/).waitFor() }
     if (mode === 'restart') {
       const result = JSON.parse(fs.readFileSync(path.join(output, '../real/results.json'), 'utf8'))
       await goto(`/projects/${projectId}/practice?session=${result.restore_session}`)
@@ -173,10 +310,10 @@ async function main() {
         findings.push(...prior.checks); evidence.screenshots.push(...prior.screenshots); evidence.restore_session = prior.restore_session
       }
       if (!resumeTail) {
-      await check('项目准备：固定模板、已定技术、无需生成草案入口', async () => {
+      await check('项目准备：题库入口、已定技术、无需生成草案入口', async () => {
         await goto(`/projects/${projectId}/ai`)
         if (await page.getByRole('button', { name: '创建项目 Context', exact: true }).count()) await page.getByRole('button', { name: '创建项目 Context', exact: true }).click()
-        await page.getByRole('link', { name: '进入步骤式实践', exact: true }).waitFor()
+        await page.getByRole('link', { name: '进入编程实践', exact: true }).waitFor()
         assert.equal(await page.getByRole('link', { name: '在项目详情维护目标', exact: true }).getAttribute('href'), `/projects/${projectId}`)
         await page.getByText('本人已定技术', { exact: true }).waitFor(); await screenshot('preparation-desktop.png'); await overflow()
         await page.setViewportSize({ width: 390, height: 844 }); await screenshot('preparation-390.png'); await overflow(); await page.setViewportSize({ width: 1440, height: 1000 })
@@ -195,9 +332,9 @@ async function main() {
         await page.getByRole('button', { name: '载入最新版本，保留草稿', exact: true }).click()
         assert.equal(await page.getByRole('textbox', { name: '交付要求', exact: true }).inputValue(), '本页需要保留的草稿')
         await page.getByRole('button', { name: '保存 Context v2', exact: true }).click()
-        await page.getByRole('link', { name: '进入步骤式实践', exact: true }).waitFor()
+        await page.getByRole('link', { name: '进入编程实践', exact: true }).waitFor()
       })
-      await page.getByRole('link', { name: '进入步骤式实践', exact: true }).click()
+      await page.getByRole('link', { name: '进入编程实践', exact: true }).click()
       await check('首次提交后直接本人结束，不请求implement建议', async () => {
         const before = requestCount()
         if (process.env.S09_RESUME_FIRST_SESSION && mode === 'real') {
@@ -229,7 +366,7 @@ async function main() {
         await newPractice(); assert.equal(await page.getByRole('button', { name: '已审阅，结束本次实践', exact: true }).count(), 0)
         const before = requestCount(); await page.getByRole('button', { name: '取消本次会话', exact: true }).click()
         await page.getByRole('button', { name: '恢复安全等待', exact: true }).click()
-        await page.getByRole('button', { name: '填写代码提交', exact: true }).waitFor(); if (mock) assert.equal(requestCount(), before)
+        await page.getByRole('button', { name: '编写与运行代码', exact: true }).waitFor(); if (mock) assert.equal(requestCount(), before)
       })
       await check('建议失败、恢复后本人结束', async () => {
         await submit(code1 + '# FAIL_ADVICE\n'); await page.getByRole('button', { name: '获取当前提交的 AI 建议', exact: true }).click()
@@ -257,47 +394,17 @@ async function main() {
       })
       }
       if (mode === 'real') {
-        if (!findings.some(item => item.name === '已有节点Context候选：来源差异、过期拒写、资料更新保留旧实践快照' && item.passed)) await check('已有节点Context候选：来源差异、过期拒写、资料更新保留旧实践快照', async () => {
+        if (!findings.some(item => item.name === '资料更新保留旧实践快照' && item.passed)) await check('资料更新保留旧实践快照', async () => {
           await goto(`/projects/${projectId}/ai`)
-          await page.getByText('AI 候选与字段差异', { exact: true }).click()
-          await page.getByRole('button', { name: '查询候选来源（不调用模型）', exact: true }).click()
-          await page.getByRole('combobox', { name: '来源工作流', exact: true }).selectOption(process.env.S09_WORKFLOW)
-          const choice = page.getByRole('combobox', { name: '确切历史请求', exact: true })
-          await choice.locator('option').nth(1).waitFor({ state: 'attached' }); await choice.selectOption(await choice.locator('option').nth(1).getAttribute('value'))
-          // 原引擎在run中已合并Context；旧run版本不足以重新批准候选，前端必须拒写。
-          await page.getByText('该结果版本或节点状态已过期，仅供参考，不能写回当前资料。', { exact: true }).waitFor()
-          assert(await page.getByRole('button', { name: '应用所选候选', exact: true }).isDisabled())
-          await screenshot('candidate-readonly.png')
           await page.getByRole('textbox', { name: '核心功能', exact: true }).fill('本人补充：保留提交版本')
           await page.getByRole('button', { name: `保存 Context v${process.env.S09_CONTEXT_VERSION}`, exact: true }).click()
-          await page.getByRole('link', { name: '进入步骤式实践', exact: true }).waitFor()
+          await page.getByRole('link', { name: '进入编程实践', exact: true }).waitFor()
           await goto(`/projects/${projectId}/practice?session=${evidence.restore_session}`)
           await page.getByText(/本次实践使用资料 v\d+，项目最新为 v\d+/).waitFor()
           assert.equal(await page.getByLabel('所选提交代码').textContent(), code2)
         })
-        await check('原高级画布及旧结果入口可读', async () => {
-          await page.goto(`${url}/workflows/${process.env.S09_WORKFLOW}`)
-          await page.getByRole('textbox', { name: '工作流名称', exact: true }).waitFor()
-          assert.equal(await page.getByRole('textbox', { name: '工作流名称', exact: true }).inputValue(), 'S09旧工作流兼容Fake')
-          await screenshot('legacy-canvas.png')
-        })
       }
       if (mock) {
-        await check('候选只应用明确勾选字段、原端点版本保护与防重复', async () => {
-          mock.candidates(); await goto('/projects/701/ai')
-          await page.getByText('AI 候选与字段差异', { exact: true }).click()
-          await page.getByRole('button', { name: '查询候选来源（不调用模型）', exact: true }).click()
-          await page.getByRole('combobox', { name: '来源工作流', exact: true }).selectOption('999')
-          const choice = page.getByRole('combobox', { name: '确切历史请求', exact: true })
-          await choice.locator('option').nth(1).waitFor({ state: 'attached' }); await choice.selectOption('9992:9993')
-          assert(await page.getByRole('button', { name: '应用所选候选', exact: true }).isDisabled())
-          await page.getByRole('checkbox', { name: '功能', exact: true }).check()
-          await page.getByRole('checkbox', { name: '我已核对来源与差异，仅应用勾选字段', exact: true }).check()
-          await page.getByRole('button', { name: '应用所选候选', exact: true }).click()
-          await page.getByText(/已应用所选字段/).waitFor()
-          assert.equal(calls.filter(c => c.path.endsWith('/context/write')).length, 1)
-          assert.equal(await page.getByRole('textbox', { name: '核心功能', exact: true }).inputValue(), '自行批准的功能候选')
-        })
         await check('快速切换项目后丢弃旧Context迟到响应', async () => {
           mock.contexts[702].values.project_name = '快速切换项目702'
           await goto('/projects/702/ai')
@@ -320,7 +427,7 @@ async function main() {
         await goto(`/projects/701/practice?session=${evidence.restore_session}`)
         await page.getByLabel('所选提交代码').waitFor()
         const routeModule = await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$router.getRoutes().map(item => item.path))
-        assert(routeModule.includes('/workflows/:id')); assert(routeModule.includes('/projects/:id/ai'))
+        assert(!routeModule.includes('/workflows/:id')); assert(routeModule.includes('/projects/:id/ai'))
         await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('auth').clearSession())
         await page.waitForFunction(() => !document.body.innerText.includes('# S09 version 2'))
       })

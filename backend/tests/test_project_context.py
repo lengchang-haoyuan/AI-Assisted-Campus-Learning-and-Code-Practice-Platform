@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from decimal import Decimal
 import os
 from secrets import token_urlsafe
 import unittest
@@ -10,29 +9,17 @@ from pydantic import ValidationError
 os.environ.setdefault("JWT_SECRET", token_urlsafe(48))
 
 from app.api.deps import get_current_user, get_project_context_service
-from app.context.context_manager import (
-    ContextManager,
-    ContextNode,
-    InvalidContextPolicyError,
-)
+from app.context.context_manager import ContextManager
 from app.context.context_schema import ContextSource, ContextSourceType
 from app.context.project_context import ContextBuilder, ProjectContextSeed
 from app.core.exceptions import ConflictError, PermissionDeniedError
 from app.main import create_app
-from app.models.enums import (
-    ProjectDifficulty,
-    ProjectStatus,
-    WorkflowNodeStatus,
-    WorkflowStatus,
-)
+from app.models.enums import ProjectDifficulty, ProjectStatus
 from app.models.project import Project
-from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.repositories.project_context import ProjectContextRepository
 from app.schemas.project_context import ProjectContextUpdateRequest
 from app.services.auth import UserIdentity
 from app.services.project_context import (
-    NodeContextReadData,
-    NodeContextWriteData,
     ProjectContextData,
     ProjectContextMutationData,
     ProjectContextService,
@@ -61,34 +48,10 @@ def make_context_data() -> dict[str, object]:
     ).to_storage()
 
 
-def make_node(
-    node_id: int,
-    node_key: str,
-    node_type: str,
-    *,
-    config: dict[str, object] | None = None,
-) -> WorkflowNode:
-    return WorkflowNode(
-        id=node_id,
-        workflow_id=11,
-        node_key=node_key,
-        node_type=node_type,
-        name=node_key,
-        position_x=Decimal("0.00"),
-        position_y=Decimal("0.00"),
-        config=config,
-        status=WorkflowNodeStatus.PENDING,
-        context_version=1,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
 def make_project(
     *,
     owner_id: int = 1,
     with_context: bool = True,
-    with_workflow: bool = True,
 ) -> Project:
     project = Project(
         id=7,
@@ -107,43 +70,6 @@ def make_project(
         created_at=NOW,
         updated_at=NOW,
     )
-    project.workflows = []
-    if not with_workflow:
-        return project
-
-    tech = make_node(21, "tech", "tech_stack_analysis")
-    structure = make_node(22, "structure", "project_structure")
-    prompt = make_node(23, "prompt", "prompt")
-    workflow = Workflow(
-        id=11,
-        project_id=7,
-        name="项目分析",
-        status=WorkflowStatus.DRAFT,
-        version=1,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-    workflow.project = project
-    workflow.nodes = [tech, structure, prompt]
-    workflow.edges = [
-        WorkflowEdge(
-            id=31,
-            workflow_id=11,
-            source_node_id=21,
-            target_node_id=22,
-            condition_data=None,
-            created_at=NOW,
-        ),
-        WorkflowEdge(
-            id=32,
-            workflow_id=11,
-            source_node_id=22,
-            target_node_id=23,
-            condition_data=None,
-            created_at=NOW,
-        ),
-    ]
-    project.workflows = [workflow]
     return project
 
 
@@ -157,7 +83,7 @@ class ProjectContextServiceTests(unittest.TestCase):
         )
 
     def test_create_context_builds_versioned_document_from_project(self) -> None:
-        project = make_project(with_context=False, with_workflow=False)
+        project = make_project(with_context=False)
         self.repository.get_project.return_value = project
         self.repository.save.return_value = project
 
@@ -171,7 +97,7 @@ class ProjectContextServiceTests(unittest.TestCase):
         self.repository.get_project.assert_called_once_with(7, for_update=True)
         self.repository.save.assert_called_once_with(project)
 
-    def test_language_update_marks_structure_and_prompt_nodes_stale(self) -> None:
+    def test_language_update_syncs_project(self) -> None:
         project = make_project()
         self.repository.get_project.return_value = project
         self.repository.save.return_value = project
@@ -189,13 +115,6 @@ class ProjectContextServiceTests(unittest.TestCase):
         self.assertEqual(result.context.values.language, "Java")
         self.assertEqual(project.language, "Java")
         self.assertEqual(result.changed_fields, ["language"])
-        self.assertEqual(result.stale_node_ids, [22, 23])
-        self.assertEqual(
-            project.workflows[0].nodes[0].status,
-            WorkflowNodeStatus.PENDING,
-        )
-        self.assertEqual(project.workflows[0].nodes[1].status, WorkflowNodeStatus.STALE)
-        self.assertEqual(project.workflows[0].nodes[2].status, WorkflowNodeStatus.STALE)
 
     def test_update_rejects_stale_version_without_saving(self) -> None:
         self.repository.get_project.return_value = make_project()
@@ -212,96 +131,14 @@ class ProjectContextServiceTests(unittest.TestCase):
 
         self.repository.save.assert_not_called()
 
-    def test_update_rejects_invalid_node_policy_without_saving(self) -> None:
-        project = make_project()
-        project.workflows[0].nodes[2].config = {"context_writes": ["language"]}
-        self.repository.get_project.return_value = project
-
-        with self.assertRaises(ConflictError):
-            self.service.update_context(
-                7,
-                1,
-                ProjectContextUpdateData(1, {"language": "Java"}),
-            )
-
-        self.repository.save.assert_not_called()
-
-    def test_project_column_drift_is_reported_and_blocks_node_read(self) -> None:
+    def test_project_column_drift_is_reported_without_nodes(self) -> None:
         project = make_project()
         project.language = "Java"
         self.repository.get_project.return_value = project
-        self.repository.get_node.return_value = project.workflows[0].nodes[1]
 
         result = self.service.get_context(7, 1)
         self.assertTrue(result.is_stale)
         self.assertEqual(result.stale_fields, ["language"])
-        with self.assertRaises(ConflictError):
-            self.service.read_node_context(
-                11,
-                22,
-                1,
-                NodeContextReadData(fields=["language"]),
-            )
-
-    def test_node_reads_only_allowed_fields(self) -> None:
-        project = make_project()
-        node = project.workflows[0].nodes[1]
-        self.repository.get_node.return_value = node
-
-        result = self.service.read_node_context(
-            11,
-            22,
-            1,
-            NodeContextReadData(fields=["language", "architecture"]),
-        )
-        self.assertEqual(result.values["language"], "Python")
-        self.assertIn("architecture", result.values)
-
-        with self.assertRaises(PermissionDeniedError):
-            self.service.read_node_context(
-                11,
-                22,
-                1,
-                NodeContextReadData(fields=["extensions"]),
-            )
-
-    def test_node_write_updates_version_and_invalidates_descendants(self) -> None:
-        project = make_project()
-        source_node = project.workflows[0].nodes[0]
-        self.repository.get_node.return_value = source_node
-        self.repository.get_project.return_value = project
-        self.repository.save.return_value = project
-
-        result = self.service.write_node_context(
-            11,
-            21,
-            1,
-            NodeContextWriteData(
-                expected_version=1,
-                values={"language": "Java", "framework": "Spring Boot"},
-            ),
-        )
-
-        self.assertEqual(result.context.version, 2)
-        self.assertEqual(result.stale_node_ids, [22, 23])
-        self.assertEqual(source_node.context_version, 2)
-        self.assertEqual(result.context.source.type, ContextSourceType.WORKFLOW_NODE)
-
-    def test_prompt_node_cannot_overwrite_language(self) -> None:
-        project = make_project()
-        prompt = project.workflows[0].nodes[2]
-        self.repository.get_node.return_value = prompt
-        self.repository.get_project.return_value = project
-
-        with self.assertRaises(PermissionDeniedError):
-            self.service.write_node_context(
-                11,
-                23,
-                1,
-                NodeContextWriteData(1, {"language": "Java"}),
-            )
-
-        self.repository.save.assert_not_called()
 
     def test_context_access_is_isolated_by_project_owner(self) -> None:
         self.repository.get_project.return_value = make_project(owner_id=2)
@@ -375,25 +212,6 @@ class ProjectContextSchemaTests(unittest.TestCase):
         self.assertEqual(noop.context.version, 3)
         self.assertEqual(noop.changed_fields, frozenset())
 
-    def test_node_config_can_narrow_but_not_expand_default_policy(self) -> None:
-        manager = ContextManager()
-        narrowed = manager.get_node_policy(
-            ContextNode(
-                id=21,
-                node_type="tech_stack_analysis",
-                config={"context_writes": ["language"]},
-            )
-        )
-        self.assertEqual(narrowed.writes, frozenset({"language"}))
-        with self.assertRaises(InvalidContextPolicyError):
-            manager.get_node_policy(
-                ContextNode(
-                    id=23,
-                    node_type="prompt",
-                    config={"context_writes": ["language"]},
-                )
-            )
-
     def test_context_metadata_rejects_naive_datetime(self) -> None:
         source = ContextSource(type=ContextSourceType.USER, id=1)
         context = ContextBuilder().build(
@@ -415,6 +233,13 @@ class ProjectContextSchemaTests(unittest.TestCase):
         payload["updated_at"] = "2026-09-02T08:00:00"
         with self.assertRaises(ValidationError):
             type(context.document).model_validate(payload)
+
+
+class RetiredWorkflowTests(unittest.TestCase):
+    def test_production_has_no_workflow_routes(self):
+        app = create_app()
+        for method, suffix in [("GET", ""), ("POST", "/11/run"), ("POST", "/11/nodes/21/context/write")]:
+            self.assertEqual(request(app, method, "/api/v1/workflows" + suffix).status_code, 404)
 
 
 class ProjectContextAPITests(unittest.TestCase):
@@ -450,11 +275,6 @@ class ProjectContextAPITests(unittest.TestCase):
         for method, path, body in (
             ("POST", "/api/v1/projects/7/context", None),
             ("GET", "/api/v1/projects/7/context", None),
-            (
-                "POST",
-                "/api/v1/workflows/11/nodes/21/context/read",
-                {"fields": ["requirements"]},
-            ),
         ):
             with self.subTest(method=method, path=path):
                 response = request(app, method, path, body=body)
@@ -465,7 +285,6 @@ class ProjectContextAPITests(unittest.TestCase):
         self.service.update_context.return_value = ProjectContextMutationData(
             context=context,
             changed_fields=["language"],
-            stale_node_ids=[22, 23],
         )
 
         response = request(
@@ -477,6 +296,8 @@ class ProjectContextAPITests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["changed_fields"], ["language"])
+        self.assertEqual(response.json()["stale_node_ids"], [])
+        self.assertEqual(response.json()["context"]["stale_node_ids"], [])
         call = self.service.update_context.call_args.args
         self.assertEqual(call[0:2], (7, 1))
         self.assertEqual(call[2].expected_version, 1)

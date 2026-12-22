@@ -17,7 +17,6 @@ from app.api.v1.statistics import router as statistics_router
 from app.api.v1.submissions import router as submissions_router
 from app.api.v1.teaching import router as teaching_router
 from app.api.v1.users import router as users_router
-from app.api.v1.workflows import router as workflows_router
 from app.api.v1.workspace import router as workspace_router
 
 api_router = APIRouter()
@@ -37,6 +36,5 @@ api_router.include_router(workspace_router)
 api_router.include_router(courses_router)
 api_router.include_router(learning_router)
 api_router.include_router(learning_reports_router)
-api_router.include_router(workflows_router)
 api_router.include_router(ai_router)
 api_router.include_router(agents_router)

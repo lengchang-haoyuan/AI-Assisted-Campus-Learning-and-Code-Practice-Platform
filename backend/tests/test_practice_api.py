@@ -77,6 +77,15 @@ class PracticeAPITests(unittest.TestCase):
             },
         )
 
+    def test_catalog_and_versioned_session(self):
+        catalog = request(self.app, "GET", "/api/v1/practice-templates").json()
+        self.assertEqual([t["template_id"] for t in catalog], ["python-learning-csv", "python-group-csv"])
+        item = self.create_session(template_id="python-group-csv")
+        self.assertEqual(item["template"], catalog[1])
+        for changes in ({"template_id": "unknown"}, {"template_version": "2.0"}):
+            response = request(self.app, "POST", "/api/v1/projects/7/practice-sessions", body=create_body(**changes))
+            self.assertEqual(response.status_code, 422)
+
     def test_create_start_wait_confirm_cancel_resume_and_get_use_real_router(self):
         item = self.create_session()
         self.assertEqual((item["status"], item["template_id"]), ("ready", "python-learning-csv"))
@@ -123,10 +132,11 @@ class PracticeAPITests(unittest.TestCase):
         self.assertEqual(len(self.provider.requests), 1)
         self.assertEqual(len(self.repo.state.events), 2)
 
-    def test_all_five_routes_require_login_without_using_database_or_provider(self):
+    def test_practice_routes_require_login_without_using_database_or_provider(self):
         self.app.dependency_overrides.pop(get_current_user)
         session_id = str(uuid4())
         for method, path, body in (
+            ("GET", "/api/v1/practice-templates", None),
             ("POST", "/api/v1/projects/7/practice-sessions", create_body()),
             ("GET", "/api/v1/projects/7/practice-sessions", None),
             ("GET", f"/api/v1/practice-sessions/{session_id}", None),

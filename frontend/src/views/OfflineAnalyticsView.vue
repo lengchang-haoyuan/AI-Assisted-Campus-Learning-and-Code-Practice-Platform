@@ -209,7 +209,7 @@ const ruleTitles: Record<string, string> = {
         </section>
       </div>
       <section id="process-insights" class="offline-insights" aria-labelledby="process-insights-title">
-        <div class="offline-section-heading"><h2 id="process-insights-title">从事实到下一步</h2><p>每条提示使用本批数据和固定规则，不需要运行 AI 工作流。</p></div>
+        <div class="offline-section-heading"><h2 id="process-insights-title">从事实到下一步</h2><p>每条提示都来自本批数据和对应的指标规则。</p></div>
         <article v-for="insight in insights" :key="insight.id" class="offline-insight" :data-rule="insight.id">
           <div class="offline-insight__title"><h3>{{ ruleTitles[insight.id] || insight.title }}</h3><span>{{ insight.denominator === 0 ? '无样本' : insight.triggered ? '已观察到' : '未触发' }}</span></div>
           <p class="offline-insight__evidence">{{ insight.evidence }}</p><p>{{ insight.action }}</p>

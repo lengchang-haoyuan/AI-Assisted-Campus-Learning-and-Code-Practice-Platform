@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
+from app.practice.templates import TemplateId
 from app.agents.schemas import validate_safe_text
 from app.practice.review import validate_declared_output
 
@@ -14,7 +15,7 @@ PracticeAction = Literal[
 class PracticeSessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    template_id: Literal["python-learning-csv"]
+    template_id: TemplateId
     template_version: Literal["1.0"]
     expected_context_version: int = Field(ge=1)
     request_key: str = Field(min_length=36, max_length=36)

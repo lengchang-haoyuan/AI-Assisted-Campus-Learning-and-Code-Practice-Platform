@@ -1,7 +1,6 @@
 import type { PracticeAction, PracticeSession, PracticeStatus, PracticeGuidance } from '@/types/practice'
-import type { JsonObject } from '@/types/workflow'
+import type { JsonObject } from '@/types/json'
 
-export const PRACTICE_TEMPLATE = { id: 'python-learning-csv', version: '1.0', title: 'Python CSV 学习记录清洗', signature: 'summarize_records(csv_text: str) -> dict' } as const
 export const PRACTICE_STATUS: Record<PracticeStatus, string> = {
   ready: '等待阅读任务', running: '正在请求 AI', waiting_submission: '等待提交代码',
   waiting_revision: '等待本人审阅', waiting_confirmation: '等待本人审阅', failed: 'AI 请求未完成',

@@ -128,7 +128,7 @@ export interface OfflineAdviceReference {
 export interface OfflinePracticeSession {
   session_id: string
   project_id: number
-  template_id: 'python-learning-csv'
+  template_id: string
   template_version: '1.0'
   context_version: number
   revision: number
@@ -162,6 +162,14 @@ export interface OfflinePracticeSummary {
   cancel_count: number
   resume_count: number
   teacher_confirmation_count: number | null
+  by_template?: {
+    template_id: string
+    template_version: string
+    session_count: number
+    submitted_count: number
+    multiple_count: number
+    reviewed_count: number
+  }[]
   sessions: OfflinePracticeSession[]
 }
 
@@ -171,7 +179,7 @@ export interface OfflineRecommendation {
   source: 'ai_report'
   session_id: string
   project_id: number
-  template_id: 'python-learning-csv'
+  template_id: string
   template_version: '1.0'
   context_version: number
   session_revision: number

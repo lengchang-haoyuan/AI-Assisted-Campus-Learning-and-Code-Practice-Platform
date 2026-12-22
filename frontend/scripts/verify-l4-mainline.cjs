@@ -85,14 +85,6 @@ async function main() {
       assert.equal(await row.getByRole('button', { name: '完成', exact: true }).count(), 1)
     })
     checks.push('个人任务刷新仍待完成')
-    await refreshed(student, `/workflows/${fixture.workflow_id}`, async () => {
-      await student.locator('.workflow-run-history > button').first().waitFor()
-      assert.equal(await student.locator('.workflow-run-history > button').count(), 4)
-      assert.match(await student.locator('.workflow-run-history').innerText(), /失败/)
-      await student.locator('.workflow-node-result').first().waitFor()
-      assert.equal(await student.locator('.workflow-node-result').count(), 3)
-    })
-    checks.push('Workflow刷新保留失败及恢复后的运行与节点结果')
     await verifyHistory(student, '学生')
     await refreshed(student, '/notifications', async () => {
       await student.locator('.notification-item').first().waitFor()
@@ -111,6 +103,7 @@ async function main() {
     checks.push('报告刷新使用生成时事实，未被后续记录覆盖')
 
     await student.goto(baseUrl + `/projects/${fixture.project_id}/ai`)
+    await student.locator('.ai-legacy-tools > summary').click()
     await student.getByLabel('按结果编号查询').fill(String(fixture.agent_request_id))
     await student.getByRole('button', { name: '刷新结果', exact: true }).click()
     await student.getByRole('heading', { name: '开发 Prompt 结果', exact: true }).waitFor()

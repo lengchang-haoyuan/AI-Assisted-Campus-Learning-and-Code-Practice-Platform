@@ -67,3 +67,11 @@ WITH sessions AS (
 )
 SELECT s.*,e.submission_event_count,e.personal_end_count,e.request_count,e.cancel_count,e.resume_count
 FROM sessions s JOIN events e ON s.owner_user_id=e.owner_user_id
+
+-- @view ads_practice_templates
+SELECT owner_user_id, template_id, template_version, count(*) session_count,
+       count_if(attempt_count > 0) submitted_count,
+       count_if(attempt_count >= 2) multiple_count,
+       count_if(status = 'completed' AND personal_reviewed = 1) reviewed_count
+FROM practice_session_facts
+GROUP BY owner_user_id, template_id, template_version

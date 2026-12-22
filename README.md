@@ -1,14 +1,31 @@
-# 基于 Spark 的高校项目实践过程分析与可视化系统设计与实现
+# ScholarHub · 高校项目实践与学习分析平台
 
-> 毕业设计 · 大数据处理与分析 · 教育过程数据 · 数据可视化
->
-> 项目工程名称：**ScholarHub**。以高校项目实践为业务场景，以 **MySQL 一致性快照 → PySpark 清洗关联 → Spark SQL 分层聚合 → 分析批次发布 → ECharts 可视化** 为核心技术主线。
+**毕业设计题目**　基于 Spark 的高校项目实践过程分析与可视化系统设计与实现
 
-本系统面向高校项目实践中“过程分散、反馈难追踪、统计口径不统一、分析结果难复核”的问题，将项目管理、学习任务、成果提交、教师反馈和 AI 辅助实践产生的过程数据纳入统一分析链路。系统不仅展示实践结果，还关注实践记录是否完整、任务如何推进、成果是否经历修订、教师反馈等待时间及数据来源是否可信。
+学生可以在浏览器里写 Python、运行公开样例、保存多个提交版本，并按需请求 AI 讲解。教师可以布置项目、查看成果版本、给出反馈。平台用 Spark 把这些过程记录整理成可复核的分析批次，帮助使用者回答三个问题。
 
-**项目的重点是可解释、可复核的离线数据分析，而不是把业务页面的计数直接包装为大数据分析。** Spark 在独立离线作业中承担清洗、关联、事实构建和指标聚合；Web 端查询已发布的分析结果，不在页面请求中启动 Spark。
+- 学生在哪些题目上多次修改？哪些实践已由本人审阅并结束？
+- 哪些项目成果得到教师确认？从提交到第一次反馈等了多久？
+- 图表使用了哪次快照、哪些样本和哪一版统计规则？
 
-> **当前实现边界**：Spark 作业使用单机 `local[2]` 模式，现有实验流程面向 WSL2 环境；不是已经部署的多节点集群。抽取与发布命令保留受控实验数据库、主体和产物白名单限制。新注册账号不会自动生成离线分析批次。本文不把受控样例、合成规模实验或历史测试记录描述为真实全校生产数据或本次验证结果。
+[本地部署](#八本地部署与运行) · [在线编程](#23-python-题库与-ai-辅助实践) · [架构图](#三系统架构与数据流) · [指标口径](#五指标体系与统计口径) · [源码导航](#七技术栈与源码导航) · [验证步骤](#十验证方法与答辩展示)
+
+| 想体验的功能 | 需要准备 | 从哪里开始 |
+| --- | --- | --- |
+| 项目管理、编程与版本提交 | MySQL、FastAPI、Vue 前端和支持 WebAssembly 的浏览器 | 注册登录 → 项目库 → 项目准备 → 进入编程实践 |
+| AI 提示、代码讲解和静态评审 | 在后端额外配置模型密钥 | 在实践页主动请求一次帮助，调用可能产生费用 |
+| 查看离线分析 | 当前账号可访问的已发布批次 | 数据 → 离线分析 → 选择来源与批次 |
+| 复现离线计算 | Java、PySpark、匹配协议的快照或固定样例 | [离线分析运行说明](#九离线分析运行说明) |
+
+> **运行边界**　Python 草稿在浏览器中运行，服务端保存用户主动提交的版本。Spark 在独立的单机 `local[2]` 作业中计算，网页读取已发布结果。现有抽取和发布命令限定受控实验环境，新注册账号不会自动获得分析批次。
+
+### 从一次练习读懂一张图
+
+下图来自受控样例。学生共创建了 **3 个会话**，其中 **2 个会话有提交**，合计 **3 个提交版本**。学习记录清洗题的两版代码属于同一个会话，所以这一行的“已提交”和“多次提交”各计 1 次。
+
+![按题目和版本统计实践会话、已提交、多次提交和本人结束](docs/images/practice-analytics.png)
+
+“已结束”由学生本人审阅后确认，教师对课程成果的确认单独统计。下文的[指标说明](#五指标体系与统计口径)给出了每项统计的分母、时间窗口和缺失值处理。
 
 ## 目录
 
@@ -71,11 +88,40 @@
 
 围绕校园身份、班级和作业组织实践活动，记录成果提交、成果版本以及教师反馈。分析时结合成员身份、提交归属、具体版本和反馈状态判断可信教学来源，而不是只相信记录中的来源标签。
 
-### 2.3 AI 辅助实践与工作流
+### 2.3 Python 题库与 AI 辅助实践
 
-系统具有 AI Provider 适配、项目分析、工作流编辑与执行、引导式实践会话、本人审阅和建议任务等配套能力。这些能力用于辅助实践并形成过程事件，不替代 Spark 数据分析主线。
+1. 在项目库创建或打开项目，进入「项目准备」，创建项目 Context，填写并保存目标、技术栈和交付要求。
+2. 点击「进入编程实践」，选择题目并创建实践。确认阅读任务后，点击「编写与运行代码」。
+3. 运行脚本或测试样例，核对输出。如果需要帮助，可以请求提示、讲解或静态评审。
+4. 点击「保存为新的提交」保存版本。可以继续修改并追加版本，也可以审阅当前提交并结束本次实践。通过「实践历史」可回看原题、提交代码和反馈。
 
-AI 生成的建议、学生本人确认、教师确认是不同语义；AI 静态审阅不等于真实代码运行通过，也不等于教师已经认可成果。
+| 模式 | 输入与入口 | 结果 |
+| --- | --- | --- |
+| 运行脚本 | 按主程序运行 `main.py`，可预填多行标准输入 | 控制台显示打印内容和异常 |
+| 测试公开样例 | 加载模块，对每个样例调用题目指定的函数 | 逐例展示实际输出并与期望值核对 |
+| 自定义 CSV | 将自行填写的 CSV 文本传给同一函数 | 查看函数返回值，自行判断边界情况 |
+
+**示例**　下图在脚本模式下读取分组时长题的 CSV 数据。最后两条记录分别表示已知的 0 分钟和缺失时长。这段代码用于检查输入，完成题目还要按要求实现入口函数。
+
+<img src="docs/images/python-practice.png" alt="浏览器内的 CodeMirror Python 编辑器和 Pyodide 控制台，输出区分零分钟与未知时长" width="640">
+
+CodeMirror 6 提供语法高亮、自动缩进、括号配对和补全。用 <kbd>Ctrl</kbd> + <kbd>空格</kbd> 调出补全，<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 运行，按 <kbd>Esc</kbd> 再按 <kbd>Tab</kbd> 离开编辑器。请把交互式 `input()` 放在 `if __name__ == "__main__":` 下，让样例测试可以直接调用函数。
+
+#### 题目目录
+
+| 题目 | 题号与版本 | 入口函数 | 公开样例 |
+| --- | --- | --- | --- |
+| Python CSV 学习记录清洗 | `python-learning-csv` · 1.0 | `summarize_records(csv_text)` | T01、T04 |
+| Python CSV 分组时长统计 | `python-group-csv` · 1.0 | `group_minutes(csv_text)` | G01、G02 |
+
+后端的[题目定义](backend/app/practice/templates.py)包含输入约束、输出字段、公开样例和评审标准。每次创建实践都会绑定题号、题目版本和当时的项目资料。后续修改资料时，已有实践仍使用原快照。
+
+#### 运行、提交与评审
+
+- **运行**　首次按需加载随前端部署的 Pyodide 资源。每次运行创建独立 Worker，执行限时 5 秒，可手动停止。单份代码上限为 12,000 个字符。运行草稿不会创建提交、请求模型或写入分析数据。
+- **提交**　新版本只继承上一版的代码。自测声明和声明输出可留空，修改代码后需要重新填写。服务端核对用户提交的声明输出与公开样例期望值，不执行学生代码。
+- **评审**　AI 提示和静态评审需要用户主动请求。AI 建议、本人审阅和教师确认分别记录。公开样例通过只说明这些输入符合预期。
+- **旧版本访问**　独立工作流画布和执行引擎已移除。旧页面链接跳转项目库，工作流运行、节点读写和规划采纳接口返回 404。保留历史来源和学习报告所需的运行记录。
 
 ### 2.4 离线过程分析
 
@@ -87,6 +133,8 @@ AI 生成的建议、学生本人确认、教师确认是不同语义；AI 静�
 flowchart TB
     subgraph Web[业务交互与结果展示]
         UI[Vue 3 前端]
+        Editor[CodeMirror 编辑器]
+        Runtime[Pyodide 浏览器 Worker]
         Charts[ECharts 过程分析页面]
     end
     subgraph Service[业务与查询服务]
@@ -106,6 +154,8 @@ flowchart TB
         ADS[ADS 聚合指标与 JSON 结果]
         Audit[质量报告 血缘信息 作业元数据]
     end
+    UI --> Editor -->|本地自测| Runtime
+    Editor -->|用户保存提交| API
     UI --> API --> OLTP
     OLTP --> Export --> ODS --> Quality --> DWD --> ADS
     Quality --> Audit
@@ -201,7 +251,7 @@ Spark SQL 基于 DWD 事实和临时视图形成记录汇总、任务汇总、�
 - `DECIMAL` 与显式空分母处理，避免整数除法和无样本比例误读。
 - `UNION ALL`，将不同事实的按日统计汇总为同一批次日指标。
 
-SQL 定义见 learning_process.sql 与 practice_process.sql。
+SQL 定义见 [学习过程分析](analytics/learning_process.sql) 和 [实践过程分析](analytics/practice_process.sql)。
 
 ### 4.7 发布、失败隔离与批次追溯
 
@@ -236,6 +286,8 @@ SQL 定义见 learning_process.sql 与 practice_process.sql。
 
 首次反馈等待时间按分钟划分为 `[0,60)`、`[60,240)`、`[240,1440)`、`[1440,+∞)`，同时展示覆盖样本数，避免只给均值而隐藏样本范围。
 
+新版实践批次中的 `by_template` 按本人、题号和版本汇总。以业务日期窗口内创建、早于快照截止时间的会话为样本。每个会话只计一次，按截至快照的提交版本数区分已提交（至少一版）与多次提交（至少两版）。本人结束要求会话已完成且最后一次提交已由本人审阅。窗口内提交事件单独计数。求助、取消和恢复不会增加提交版本数。旧批次若没有该字段，页面提示未提供分题统计。
+
 **空值与零值不同**：0 分钟是已知值，未知时长不是 0；没有任务、没有反馈或没有批次时，应展示无样本或空状态，而不是制造 0% 或“学习不足”的结论。
 
 ## 六、数据可视化与结果解释
@@ -258,7 +310,8 @@ SQL 定义见 learning_process.sql 与 practice_process.sql。
 | 层次 | 技术与职责 |
 | --- | --- |
 | 前端 | Vue 3、TypeScript、Vite、Pinia、Element Plus、Vue Router |
-| 图表与工作流交互 | ECharts、Vue Flow |
+| 编程实践 | CodeMirror 6、Pyodide、WebAssembly、Web Worker |
+| 分析图表 | ECharts |
 | 后端 | Python、FastAPI、Pydantic、SQLAlchemy、JWT |
 | 业务数据库 | MySQL 8、InnoDB、事务、外键与唯一约束 |
 | 离线计算 | PySpark、Spark SQL、DataFrame、窗口函数、聚合分析 |
@@ -275,14 +328,16 @@ ScholarHub\
 │   │   ├── repositories\          # 数据访问与批次事务
 │   │   ├── schemas\               # 请求、响应及分析协议
 │   │   ├── services\              # 业务规则、分析发布与查询
-│   │   ├── practice\              # 引导式实践与审阅
-│   │   └── workflow\              # 工作流执行
+│   │   └── practice\              # 引导式实践与审阅
 │   ├── scripts\                   # 抽取、发布、迁移与验证入口
 │   ├── tests\                     # 后端测试
 │   ├── migrations\                # 增量迁移
 │   ├── schema.sql                 # 空库初始化
 │   └── .env.example               # 后端配置模板
-├── frontend\src\                  # 前端页面、组件、接口与图表
+├── frontend\src\
+│   ├── views\                     # 项目准备、实践工作台与离线分析页面
+│   ├── components\                # 代码编辑器、实践反馈与分析图表
+│   └── practice\                  # Pyodide 加载、执行与自测
 ├── scripts\                       # 本机启动与维护
 ├── 开发相关文档\
 │   ├── 答辩材料\                  # 复现手册、代码定位与答辩演示指南
@@ -291,20 +346,35 @@ ScholarHub\
 └── README.md
 ```
 
-关键实现：
+### 7.1 按功能查找源码
 
-| 内容 | 源码入口 |
+| 任务 | 实现入口 |
 | --- | --- |
-| 一致性抽取 | export_ods_snapshot.py |
-| Spark 作业调度与输出 | spark_job.py |
-| 核心分析 SQL | learning_process.sql |
-| 实践分析协议 | practice_contract.py |
-| 发布输入准备 | prepare_publication.py |
-| 受控发布入口 | publish_analytics.py |
-| 聚合一致性校验 | analytics.py |
-| 批次事务与权限查询 | analytics.py |
-| 离线分析 API | analytics.py |
-| 规模实验脚本 | benchmark_s06.py |
+| 编辑项目资料、处理版本冲突 | [项目准备页](frontend/src/views/ProjectAIWorkspaceView.vue) · [资料服务](backend/app/services/project_context.py) |
+| 查找题目、管理提交与历史 | [实践工作台](frontend/src/views/PracticeWorkbenchView.vue) · [实践 API](backend/app/api/v1/practice.py) · [实践服务](backend/app/services/practice.py) |
+| 编辑并运行 Python | [CodeMirror 编辑器](frontend/src/components/PythonCodeEditor.vue) · [运行控制](frontend/src/practice/runPython.ts) · [Worker](frontend/src/practice/pythonWorker.js) · [样例执行](frontend/src/practice/selftest.py) |
+| 理解 AI 辅导与评审依据 | [提示和讲解](backend/app/practice/agent.py) · [静态评审](backend/app/practice/review.py) · [反馈证据](backend/app/practice/evidence.py) |
+| 从 MySQL 抽取一致性快照 | [抽取脚本](backend/scripts/export_ods_snapshot.py) |
+| 构建事实表并汇总指标 | [Spark 主作业](analytics/spark_job.py) · [学习过程 SQL](analytics/learning_process.sql) · [实践分题 SQL](analytics/practice_process.sql) |
+| 核对统计与发布结果 | [实践协议](analytics/practice_contract.py) · [独立核算](analytics/practice_answers.py) · [准备发布](analytics/prepare_publication.py) · [受控发布](backend/scripts/publish_analytics.py) |
+| 追踪一次批次查询 | [离线分析 API](backend/app/api/v1/analytics.py) · [分析服务](backend/app/services/analytics.py) · [批次仓储](backend/app/repositories/analytics.py) · [分题展示](frontend/src/components/PracticeAnalyticsPanel.vue) |
+| 了解单机规模实验 | [基准测试脚本](analytics/benchmark_s06.py) |
+
+### 7.2 常用接口
+
+以下路径统一加上 `/api/v1` 前缀。登录后在请求头携带 `Authorization: Bearer <token>`。请求字段、必填项和返回结构以启动后的 [FastAPI 交互文档](http://127.0.0.1:8000/docs) 为准。
+
+| 方法 | 相对路径 | 用途 |
+| --- | --- | --- |
+| GET / POST / PUT | `/projects/{project_id}/context` | 读取、创建或按版本更新项目资料 |
+| GET | `/practice-templates` | 获取可选题目与版本 |
+| GET / POST | `/projects/{project_id}/practice-sessions` | 查看历史或创建实践 |
+| GET | `/practice-sessions/{session_id}` | 读取题目快照、当前状态与提交记录 |
+| POST | `/practice-sessions/{session_id}/attempts` | 保存新的代码版本 |
+| POST | `/practice-sessions/{session_id}/actions` | 处理提示、讲解、评审、确认、取消或恢复 |
+| GET | `/offline-analytics/batches` | 查询本人可见的已完成批次 |
+| GET | `/offline-analytics/batches/{batch_id}` | 获取同一批次的汇总、日明细和专题指标 |
+| POST | `/offline-analytics/batches/{batch_id}/recommendation-applications` | 将用户选中的建议转为学习任务 |
 
 ## 八、本地部署与运行
 
@@ -321,7 +391,7 @@ git clone https://github.com/lengchang-haoyuan/AI-Assisted-Campus-Learning-and-C
 cd AI-Assisted-Campus-Learning-and-Code-Practice-Platform
 ```
 
-仓库保留原工程地址；毕业设计名称以本文标题为准。
+后端与前端各使用一个终端，分别从克隆后的项目根目录开始。
 
 ### 8.2 后端配置与数据库
 
@@ -329,7 +399,7 @@ cd AI-Assisted-Campus-Learning-and-Code-Practice-Platform
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 ```
 
 如果已有 `.env`，保留原文件并逐项对照模板，不要覆盖本地配置。填写：
@@ -341,6 +411,12 @@ Copy-Item .env.example .env
 | `CORS_ORIGINS` | 允许访问 API 的前端来源 |
 | `DEEPSEEK_API_KEY` | 使用 AI 功能时配置；不可提交仓库 |
 | `DEEPSEEK_MODEL` | 模型名称，与实际服务可用配置对应 |
+
+在后端目录运行以下命令可生成随机签名密钥。仅将结果保存到本机的 `backend/.env`。数据库地址格式见[后端环境模板](backend/.env.example)。
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
 首次在空库初始化：
 
@@ -363,7 +439,7 @@ mysql --default-character-set=utf8mb4 --user=root --password --execute="source s
 ```powershell
 cd frontend
 pnpm install --frozen-lockfile
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 pnpm dev
 ```
 
@@ -387,6 +463,17 @@ pnpm dev
 ```
 
 启动器检查并准备已有服务，不会自动安装所有依赖、重建数据库、迁移或导入样例。检查 WSL/PySpark 环境也不等于自动执行一次 Spark 分析。参数、日志和故障处理见[启动说明](scripts/启动说明.md)。
+
+### 8.5 首次运行排查
+
+| 现象 | 核对步骤 |
+| --- | --- |
+| 无法注册或登录 | 先访问健康检查，再核对 `backend/.env` 中的数据库地址、库名、用户权限和签名密钥。确认已在空库执行建表脚本 |
+| 浏览器连不上 API | 检查 `frontend/.env` 的 `VITE_API_BASE_URL` 是否包含 `/api/v1`。将实际访问的前端来源加入 `CORS_ORIGINS`，修改后重启对应服务 |
+| Python 首次运行加载较慢 | 查看浏览器网络面板中 WebAssembly 和标准库资源的加载结果。资源加载与代码执行分别计时，执行超时后可修改代码重试 |
+| 更新资料时发生版本冲突 | 使用「载入最新版本，保留草稿」比较差异，再合并保存。确认不再需要本地编辑时才选择「放弃草稿并刷新」 |
+| 运行成功却看不到历史 | 本地运行只展示结果，点击「保存为新的提交」后才能在实践历史中查看 |
+| 离线分析为空 | 核对账号、数据来源与所选窗口是否有已发布批次。网页启动、注册和保存代码均不会触发离线发布 |
 
 ## 九、离线分析运行说明
 
@@ -461,7 +548,7 @@ python -m analytics.spark_job --input "$SNAPSHOT_DIR" --output "$ANALYTICS_OUTPU
 .\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -p "test_practice_analytics.py" -v
 ```
 
-需要完整后端回归时：
+完整后端回归需要先按第八节配置 `DATABASE_URL` 和 `JWT_SECRET`。注册参数校验用例会先初始化数据库会话，缺少连接配置时会得到 500 响应。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -q
@@ -476,11 +563,28 @@ pnpm build
 
 Windows 若缺少 `Asia/Shanghai` 时区数据，需要先准备 IANA 时区数据或将 `PYTHONTZPATH` 指向已有 `zoneinfo` 目录。不同检查的依赖不同，API 测试通过不能替代真实 Spark、MySQL 集成和浏览器检查。
 
-**验证状态说明**：以上是运行与验证入口，不是所有命令均已在本次 README 更新中执行。历史报告只代表对应提交及环境的历史记录，当前状态应以最新实际执行记录为准。
+### 10.3 浏览器回归与验证范围
 
-### 10.3 答辩展示主线
+在项目根目录执行以下命令。先启动前端，并让 Node.js 能加载已有的 Playwright 和 Chromium。脚本默认访问 `http://127.0.0.1:4197`，可通过 `SCHOLARHUB_FRONTEND_URL` 指定实际地址，通过 `SCHOLARHUB_BROWSER_PATH` 指定本机 Chromium 或 Edge 可执行文件。实践脚本还会使用 `backend/.venv/Scripts/python.exe` 读取项目题库。
 
-建议围绕毕业设计题目按以下顺序展示，而不是仅演示业务页面：
+```powershell
+$env:SCHOLARHUB_FRONTEND_URL = 'http://127.0.0.1:5173'
+node frontend/scripts/verify-s09-ui.cjs mock --python
+node frontend/scripts/verify-p20-ai-ui.cjs
+node frontend/scripts/verify-audit-regressions.cjs
+```
+
+| 验证层 | 本次核对结果与范围 |
+| --- | --- |
+| 后端 | 从待发布源码运行 376 项单元测试，全部通过。测试进程配置了 `DATABASE_URL`、临时 `JWT_SECRET` 和时区数据 |
+| 前端 | `pnpm run build` 完成 Vue 类型检查和生产构建。Pyodide 等资源会触发大分块提示 |
+| 浏览器 | 使用模拟业务数据和 AI 响应，实际执行两道题的 Python 代码，覆盖停止运行、样例核对、提交、本人审阅、历史回看、资料冲突和旧链接跳转 |
+| 接口与数据库 | FastAPI 使用测试身份和 MySQL 连接级临时表，核对两题提交、跨账号隔离、分析批次发布与重复发布。临时表不含外键 |
+| 离线分析 | 对受控样例核对分题汇总与页面结果，覆盖没有分题字段的历史批次。样例不代表真实教学效果 |
+
+### 10.4 答辩展示主线
+
+建议按一次实践从提交到分析的顺序展示。
 
 1. **场景与数据**：展示项目任务、成果版本和反馈如何形成可关联的过程数据。
 2. **固定输入**：说明快照事务、分析窗口、UTC 与业务日期、数据类别。

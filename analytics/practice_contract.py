@@ -24,7 +24,7 @@ def field(name, kind, nullable=False, values=None):
 PRACTICE_DEFINITIONS = {
     "practice_sessions": [
         field("id", "CHAR(36)"), field("owner_user_id", "BIGINT"), field("project_id", "BIGINT"),
-        field("template_id", "VARCHAR(64)", values=["python-learning-csv"]),
+        field("template_id", "VARCHAR(64)", values=["python-learning-csv", "python-group-csv"]),
         field("template_version", "VARCHAR(32)", values=["1.0"]), field("context_version", "INTEGER"),
         field("current_step_key", "VARCHAR(32)", values=["understand", "implement"]),
         field("status", "VARCHAR(32)", values=STATUSES), field("revision", "INTEGER"),
@@ -48,7 +48,7 @@ PRACTICE_DEFINITIONS = {
         field("criterion_id", "VARCHAR(8)", True, ["C01", "C02", "C03", "C04", "C05", "C06"]),
         field("issue_type", "VARCHAR(64)", True, ISSUE_TYPES),
         field("confirmation_kind", "VARCHAR(32)", True, ["understanding", "practice_owner"]),
-        field("occurred_at", "DATETIME"), field("template_id", "VARCHAR(64)", values=["python-learning-csv"]),
+        field("occurred_at", "DATETIME"), field("template_id", "VARCHAR(64)", values=["python-learning-csv", "python-group-csv"]),
         field("template_version", "VARCHAR(32)", values=["1.0"]),
         field("step_key", "VARCHAR(32)", values=["understand", "implement"]),
         field("context_version", "INTEGER"), field("revision", "INTEGER"),

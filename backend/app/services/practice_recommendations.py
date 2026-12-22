@@ -60,6 +60,19 @@ def validate_practice_summary(summary: PracticeSummary) -> None:
         raise ValueError("实践专题计数与会话不一致")
     if len({item.session_id for item in sessions}) != len(sessions):
         raise ValueError("实践会话引用重复")
+    if summary.by_template is not None:
+        grouped = defaultdict(list)
+        for session in sessions:
+            grouped[session.template_id, session.template_version].append(session)
+        for row in summary.by_template:
+            items = grouped.pop((row.template_id, row.template_version), [])
+            if (not items or row.session_count != len(items)
+                    or row.submitted_count != sum(s.attempt_count > 0 for s in items)
+                    or row.multiple_count != sum(s.attempt_count >= 2 for s in items)
+                    or row.reviewed_count != sum(s.status == PracticeSessionStatus.COMPLETED and s.personal_reviewed for s in items)):
+                raise ValueError("分题汇总与实践会话不一致")
+        if grouped:
+            raise ValueError("分题汇总缺少题目")
     if len(build_recommendations(summary)) > 500:
         raise ValueError("实践候选超出首版有界摘要上限")
     for item in sessions:

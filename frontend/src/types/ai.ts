@@ -1,5 +1,5 @@
 import type { ProjectDifficulty } from '@/types/project'
-import type { JsonObject } from '@/types/workflow'
+import type { JsonObject } from '@/types/json'
 
 export type ContextSourceType = 'project' | 'user' | 'workflow_node'
 

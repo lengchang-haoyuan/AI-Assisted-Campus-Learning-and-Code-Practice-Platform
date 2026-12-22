@@ -1,11 +1,11 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { createPracticeSession, getPracticeSession, listPracticeSessions, performPracticeAction, submitPracticeAttempt } from '@/api/practice'
+import { listPracticeTemplates, createPracticeSession, getPracticeSession, listPracticeSessions, performPracticeAction, submitPracticeAttempt } from '@/api/practice'
 import { getProject } from '@/api/projects'
-import { findProjectContext } from '@/api/workflowContext'
+import { findProjectContext } from '@/api/projectContext'
 import { getApiErrorMessage } from '@/api/errors'
-import { MODEL_ACTIONS, PRACTICE_TEMPLATE } from '@/domain/practice'
+import { MODEL_ACTIONS } from '@/domain/practice'
 import { useAuthStore } from '@/stores/auth'
-import type { PracticeAction, PracticeSession, PracticeSubmission } from '@/types/practice'
+import type { PracticeTemplate, PracticeAction, PracticeSession, PracticeSubmission } from '@/types/practice'
 import type { ProjectResponse } from '@/types/project'
 import type { ProjectContextResponse } from '@/types/ai'
 
@@ -14,6 +14,7 @@ export function usePracticeWorkbench() {
   const project = shallowRef<ProjectResponse | null>(null)
   const context = shallowRef<ProjectContextResponse | null>(null)
   const session = shallowRef<PracticeSession | null>(null)
+  const templates = shallowRef<PracticeTemplate[]>([])
   const history = shallowRef<PracticeSession[]>([])
   const page = ref(1)
   const loading = ref(false)
@@ -32,7 +33,6 @@ export function usePracticeWorkbench() {
   const valid = (epoch: number, token: string | null) => !disposed && generation === epoch && auth.token === token
   function accept(value: PracticeSession): void {
     if (value.project_id !== project.value?.id || value.owner_user_id !== auth.currentUser?.id) throw new Error('返回的实践不属于当前项目或账号。')
-    if (value.template_id !== PRACTICE_TEMPLATE.id || value.template_version !== PRACTICE_TEMPLATE.version) throw new Error('该历史模板暂不支持操作，请保留原记录。')
     if (session.value?.id === value.id && value.revision < session.value.revision) return
     const previous = session.value?.current_attempt?.id
     session.value = value
@@ -52,9 +52,10 @@ export function usePracticeWorkbench() {
     loading.value = true
     try {
       if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error('项目地址无效。')
-      const [item, snapshot, sessions] = await Promise.all([getProject(projectId), findProjectContext(projectId, controller.signal), listPracticeSessions(projectId, 1, controller.signal)])
+      const [item, snapshot, sessions, catalog] = await Promise.all([getProject(projectId), findProjectContext(projectId, controller.signal), listPracticeSessions(projectId, 1, controller.signal), listPracticeTemplates(controller.signal)])
       if (!valid(epoch, token)) return
       project.value = item; context.value = snapshot; history.value = sessions
+      templates.value = catalog
       const selected = sessionId ?? sessions[0]?.id
       if (selected) {
         const detail = await getPracticeSession(selected, controller.signal)
@@ -84,12 +85,12 @@ export function usePracticeWorkbench() {
       if (generation === epoch && (modelBusy.value || session.value?.status === 'running')) schedulePoll()
     }, 1200)
   }
-  async function create(): Promise<PracticeSession | null> {
+  async function create(template: PracticeTemplate): Promise<PracticeSession | null> {
     if (!project.value || !context.value || context.value.is_stale || localBusy.value || modelBusy.value) return null
     const epoch = generation, token = auth.token, projectId = project.value.id
     localBusy.value = true; error.value = null
     try {
-      const value = await createPracticeSession(projectId, context.value.version, crypto.randomUUID())
+      const value = await createPracticeSession(projectId, context.value.version, template, crypto.randomUUID())
       if (!valid(epoch, token)) return null
       accept(value); history.value = [value, ...history.value]; notice.value = '实践已创建，尚未请求 AI。'
       return value
@@ -129,6 +130,7 @@ export function usePracticeWorkbench() {
         if (isModel) modelBusy.value = false
         else localBusy.value = false
         if (session.value?.status === 'running') schedulePoll()
+        else if (isModel) clearTimeout(poll)
       }
     }
   }
@@ -159,5 +161,5 @@ export function usePracticeWorkbench() {
     finally { if (valid(epoch, token)) loading.value = false }
   }
   onBeforeUnmount(() => { disposed = true; ++generation; controller?.abort(); clearTimeout(poll) })
-  return { project, context, session, history, page, loading, localBusy, modelBusy, error, notice, selectedAttemptId, selectedAttempt, selectedCurrent, load, refresh, create, action, submit, historyPage }
+  return { project, context, templates, session, history, page, loading, localBusy, modelBusy, error, notice, selectedAttemptId, selectedAttempt, selectedCurrent, load, refresh, create, action, submit, historyPage }
 }

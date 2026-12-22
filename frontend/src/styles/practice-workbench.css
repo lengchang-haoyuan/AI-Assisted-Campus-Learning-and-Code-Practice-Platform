@@ -3,6 +3,7 @@
 .practice-page h2 { margin: 0 0 12px; font-size: 1.25rem; }
 .practice-page h3 { font-size: 1rem; }
 .practice-page p { line-height: 1.75; overflow-wrap: anywhere; }
+.practice-help li { line-height: 1.75; overflow-wrap: anywhere; white-space: pre-wrap; }
 .practice-page code { overflow-wrap: anywhere; }
 .practice-paper { min-width: 0; padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
 .practice-layout { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.5fr); gap: 24px; align-items: start; }
@@ -27,7 +28,6 @@
 .practice-page summary { cursor: pointer; font-weight: 700; line-height: 1.7; }
 .practice-editor { display: grid; gap: 16px; }
 .practice-editor .code-textarea { min-height: 140px; font: 13px/1.7 Consolas, monospace; tab-size: 4; }
-.practice-editor textarea[required] { min-height: 300px; }
 .practice-checkbox { display: flex; align-items: flex-start; gap: 12px; margin-block: 18px; line-height: 1.75; cursor: pointer; }
 .practice-checkbox input { width: 18px; height: 18px; margin-top: 5px; flex-shrink: 0; accent-color: var(--ink); }
 .practice-evidence { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px; }

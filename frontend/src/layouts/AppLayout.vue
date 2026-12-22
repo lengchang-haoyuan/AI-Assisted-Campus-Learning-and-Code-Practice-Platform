@@ -137,7 +137,6 @@ function logout(): void {
       <div class="panel-title-row"><h2 id="studio-navigation-title">全部功能</h2><button class="studio-icon-button" type="button" aria-label="关闭导航" @click="closeNavigation"><UiIcon name="close" /></button></div>
       <nav aria-label="全部功能导航">
         <RouterLink v-for="destination in primaryDestinations" :key="destination.to" :to="destination.to" :class="{ 'is-current': isActive(destination.to) }" @click="closeNavigation"><UiIcon :name="destination.icon" />{{ destination.label }}</RouterLink>
-        <RouterLink to="/workflows" @click="closeNavigation"><UiIcon name="workflow" />项目规划编排（高级）</RouterLink>
         <RouterLink v-if="hasCampusMembership" to="/community/governance" @click="closeNavigation">社区治理</RouterLink>
         <RouterLink v-if="hasCampusMembership" to="/campus/classes" @click="closeNavigation">教学班</RouterLink>
         <RouterLink v-if="hasCampusMembership && !isCampusAdmin" to="/campus/submissions" @click="closeNavigation">成果</RouterLink>
