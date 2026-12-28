@@ -1,0 +1,63 @@
+.work-sheet {
+  --pad: clamp(16px, 2.1vw, 28px);
+  padding: var(--pad);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.work-sheet + .work-sheet, .assignment-detail .work-sheet { margin-top: 20px; }
+.work-sheet :is(h1, h2, h3, p) { margin: 0; }
+.work-sheet h1 { font-size: clamp(21px, 2vw, 26px); line-height: 1.35; }
+.work-sheet h2 { font-size: 18px; }
+.work-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.work-heading small, .work-sheet time, .work-muted { color: var(--muted); font-size: 13px; }
+.work-heading a { font-weight: 700; padding: 8px 0; }
+.work-heading a:hover { text-decoration: underline; }
+.work-sheet .work-empty { padding: 24px 0 4px; color: var(--muted); }
+.work-list { margin-top: 14px; }
+.work-line { display: grid; grid-template-columns: minmax(0, 1fr) 56px 82px 140px 16px; gap: 16px; align-items: center; text-align: right; padding: 14px 4px; border-top: 1px solid var(--line); scroll-margin-block: 110px; }
+.work-list--teacher .work-line { grid-template-columns: minmax(0, 1fr) minmax(90px, 17%) 56px 82px 140px 16px; }
+.work-list--pending .work-line { grid-template-columns: minmax(0, 1fr) 100px 140px 16px; }
+.work-line > :first-child, .work-person { text-align: left; min-width: 0; }
+.work-line strong { font-size: 15px; }
+.work-line .work-preview { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 3px; font-size: 13px; }
+.work-line .studio-icon { width: 16px; height: 16px; }
+.work-columns { padding-block: 9px; border: 0; font-size: 12px; color: var(--muted); }
+a.work-line:is(:hover, :focus-visible) { background: var(--paper); }
+.work-status { font-weight: 700; white-space: nowrap; color: var(--muted); }
+.work-status[data-status="submitted"] { color: var(--mint-strong); }
+.work-status[data-status="returned"] { color: #925118; }
+.work-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.work-tags span { font-size: 12px; color: #78471b; background: #fbf1e2; padding: 2px 7px; border-radius: 4px; }
+.work-sheet .field { color: var(--ink); }
+.work-code { overflow: auto; max-height: 48vh; margin: 12px 0; padding: 16px; border-radius: 6px; background: var(--paper); font: 14px/1.75 Consolas, monospace; tab-size: 4; }
+.work-sheet textarea { line-height: 1.75; }
+@media (prefers-reduced-motion: no-preference) {
+  .work-line { transition: background-color 160ms; }
+  .work-line .studio-icon { transition: transform 180ms var(--motion-arrive); }
+  a.work-line:is(:hover, :focus-visible) .studio-icon { transform: translateX(3px); }
+  .work-sheet .field :is(input, textarea, select) { transition: border-color 160ms, box-shadow 160ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campus-studio .work-sheet button:not(:disabled):hover, .campus-studio .work-sheet button { transform: none; transition: none; }
+}
+@media (max-width: 800px) {
+  .work-list .work-columns { display: none; }
+  .work-list a.work-line { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "item item status" "version date date"; gap: 7px 12px; padding-inline: 0; }
+  .work-list--teacher a.work-line { grid-template-areas: "item item status" "person version date"; }
+  .work-list--pending a.work-line { grid-template-areas: "item item status" "date date date"; }
+  .work-line > :first-child { grid-area: item; }
+  .work-line time { grid-area: date; }
+  .work-list--pending time { text-align: left; }
+  .work-list--pending time::before { content: '截止 '; }
+  .work-line .work-status { grid-area: status; }
+  .work-line .work-person { grid-area: person; }
+  .work-line .work-version { grid-area: version; text-align: left; }
+  .work-line .studio-icon { display: none; }
+  .work-sheet .teaching-pagination { gap: 6px; flex-wrap: wrap; }
+  .work-sheet .teaching-pagination button { min-height: 44px; padding: 6px 10px; }
+}

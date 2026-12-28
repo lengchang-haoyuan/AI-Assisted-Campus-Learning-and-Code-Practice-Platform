@@ -12,7 +12,8 @@ import('./PythonCodeEditor.vue')
   .catch(() => { editorUnavailable.value = true })
 const canRun = computed(() => !props.disabled && code.value.length <= 12000 && Boolean(code.value.trim()))
 const functionName = computed(() => props.template.function_signature.split('(')[0])
-const mode = ref<'script' | 'samples' | 'csv'>('script')
+const isFunction = computed(() => Boolean(props.template.public_output_vectors[0]?.args))
+const mode = ref<'script' | 'samples' | 'csv'>(isFunction.value ? 'samples' : 'script')
 const stdin = ref('')
 const csv = ref(props.template.public_output_vectors[0]?.input_csv ?? '')
 const status = ref<'idle' | 'loading' | 'running'>('idle')
@@ -88,7 +89,7 @@ async function run() {
         <select v-model="mode" aria-label="运行方式">
           <option value="script">运行脚本</option>
           <option value="samples">测试公开样例</option>
-          <option value="csv">自定义 CSV</option>
+          <option v-if="!isFunction" value="csv">自定义 CSV</option>
         </select>
       </label>
       <button v-if="active" type="button" class="danger-command" @click="stop">停止运行</button>
@@ -134,10 +135,11 @@ async function run() {
             {{ samples[index].test_id }} · {{ test.matched ? '通过' : test.error ? '运行出错' : '返回值不一致' }}
           </strong>
           <pre v-if="test.error" class="python-error" tabindex="0">{{ test.error }}</pre>
+          <pre v-if="mode === 'samples' && samples[index].args">{{ samples[index].call }}</pre>
           <div class="python-comparison">
             <div v-if="test.actual"><h4>实际返回</h4><pre tabindex="0">{{ test.actual }}</pre></div>
             <div v-if="mode === 'samples' && !test.matched">
-              <h4>预期返回</h4><pre tabindex="0">{{ JSON.stringify(samples[index].expected, null, 2) }}</pre>
+              <h4>预期返回</h4><pre tabindex="0">{{ samples[index].expected_repr ?? JSON.stringify(samples[index].expected, null, 2) }}</pre>
             </div>
           </div>
         </section>

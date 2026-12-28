@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PracticeLaunch from '@/components/PracticeLaunch.vue'
 import { computed } from 'vue'
 
 import { difficultyLabels, formatProjectTime, getProjectStack, statusLabels } from '@/domain/projects'
@@ -9,6 +10,7 @@ const props = defineProps<{
   imageUrl: string
   imageSrcset?: string
   featured?: boolean
+  ongoing?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -41,7 +43,10 @@ const description = computed(() => props.project.description || '这个项目还
         <div class="studio-progress" role="progressbar" :aria-label="`${project.name} 项目进度`" :aria-valuenow="project.progress" aria-valuemin="0" aria-valuemax="100"><span :style="{ transform: `scaleX(${project.progress / 100})` }" /></div>
       </div>
       <div class="project-flip-card__footer">
-        <button class="text-command" type="button" @click="emit('edit', project)">编辑</button>
+        <PracticeLaunch v-if="project.practice_template_id && project.status !== 'archived'" :project-id="project.id" :ongoing="ongoing" />
+        <RouterLink class="text-command" :to="{ path: '/projects/' + project.id, query: { publish: '1' } }">
+          {{ project.is_published ? '管理发布' : '发布到社区' }}
+        </RouterLink>
         <RouterLink class="text-command" :to="`/projects/${project.id}`">查看详情</RouterLink>
       </div>
       <details class="project-card-details">
@@ -53,6 +58,7 @@ const description = computed(() => props.project.description || '这个项目还
           <div><dt>数据库</dt><dd>{{ project.database || '未设置' }}</dd></div>
           <div><dt>框架</dt><dd>{{ project.framework || '未设置' }}</dd></div>
         </dl>
+        <button class="text-command" type="button" @click="emit('edit', project)">编辑</button>
         <button class="danger-command" type="button" @click="emit('delete', project)">删除项目</button>
       </details>
     </div>

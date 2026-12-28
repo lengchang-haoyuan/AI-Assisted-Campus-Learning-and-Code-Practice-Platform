@@ -66,6 +66,19 @@ class ProjectContextService:
         self._manager = manager or ContextManager()
         self._builder = builder or ContextBuilder()
 
+    @classmethod
+    def prepare_for_practice(cls, project: Project) -> ProjectContext:
+        """调用方持有项目锁。只同步项目字段，保留用户维护的扩展资料。"""
+        source = ContextSource(type=ContextSourceType.PROJECT, id=project.id)
+        if project.context_data is None:
+            context = ContextBuilder().build(cls._seed_from_project(project), source=source)
+        else:
+            current = cls._load_context(project)
+            updates = {field: getattr(project, attr) for field, attr in CORE_PROJECT_FIELD_MAP.items()}
+            context = ContextManager().merge(current, updates, source=source).context
+        project.context_data = context.to_storage()
+        return context
+
     def create_context(self, project_id: int, owner_id: int) -> ProjectContextData:
         project = self._get_owned_project(project_id, owner_id, for_update=True)
         if project.context_data is not None:

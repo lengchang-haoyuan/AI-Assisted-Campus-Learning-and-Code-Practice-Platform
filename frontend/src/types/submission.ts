@@ -1,6 +1,8 @@
 import type { PageResponse } from './teaching'
 
 export type SubmissionStatus = 'submitted' | 'returned' | 'accepted'
+export const issueLabels = { logic: '代码逻辑', cleaning: '数据清洗', visualization: '可视化', other: '其他' } as const
+export type ReviewIssue = keyof typeof issueLabels
 export type FeedbackDecision = 'accept' | 'return'
 export type NotificationKind =
   | 'assignment_published'
@@ -11,11 +13,19 @@ export type NotificationKind =
 export interface FeedbackResponse {
   id: number
   decision: FeedbackDecision
+  issues: ReviewIssue[]
   comment: string
   created_at: string
 }
 
 export interface SubmissionVersionResponse {
+  practice_snapshot: {
+    template_id: string
+    template_version: string
+    task: string
+    signature: string
+    code: string
+  } | null
   id: number
   version_number: number
   summary: string
@@ -48,6 +58,7 @@ export interface SubmissionResponse {
 }
 
 export interface SubmissionCreateInput {
+  practice_attempt_id?: string
   request_key: string
   expected_latest_version: number
   summary: string

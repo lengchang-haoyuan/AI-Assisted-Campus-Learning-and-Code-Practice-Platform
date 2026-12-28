@@ -55,7 +55,9 @@ export function usePracticeWorkbench() {
       const [item, snapshot, sessions, catalog] = await Promise.all([getProject(projectId), findProjectContext(projectId, controller.signal), listPracticeSessions(projectId, 1, controller.signal), listPracticeTemplates(controller.signal)])
       if (!valid(epoch, token)) return
       project.value = item; context.value = snapshot; history.value = sessions
-      templates.value = catalog
+      templates.value = item.practice_template_id
+        ? catalog.filter(template => template.template_id === item.practice_template_id)
+        : catalog
       const selected = sessionId ?? sessions[0]?.id
       if (selected) {
         const detail = await getPracticeSession(selected, controller.signal)

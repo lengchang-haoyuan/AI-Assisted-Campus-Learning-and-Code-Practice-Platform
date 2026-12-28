@@ -11,6 +11,8 @@ from app.core.exceptions import ConflictError
 from app.models.ai import AIRequest
 from app.models.practice import PracticeAttempt, PracticeEvent, PracticeSession
 from app.models.project import Project
+from app.models.user import User
+from app.models.practice import PracticeSessionStatus as Status
 
 
 class PracticeRepository:
@@ -42,6 +44,32 @@ class PracticeRepository:
             return self._session.scalar(
                 statement.execution_options(populate_existing=True)
             )
+
+    def personal_exercise(self, owner_id: int, name: str, description: str) -> Project | None:
+        # 同一人并发从社区首次进入时，只建立一个私有项目。
+        self._session.scalar(select(User.id).where(User.id == owner_id).with_for_update())
+        return self._session.scalar(
+            select(Project).where(Project.owner_id == owner_id, Project.name == name,
+                                  Project.description == description, Project.status != "archived")
+            .order_by(Project.id.desc()).limit(1).with_for_update()
+        )
+
+    def latest_for_task(self, owner_id: int, project_id: int, template_id: str) -> PracticeSession | None:
+        return self._session.scalar(
+            select(PracticeSession).where(
+                PracticeSession.owner_user_id == owner_id, PracticeSession.project_id == project_id,
+                PracticeSession.template_id == template_id, PracticeSession.template_version == "1.0",
+                PracticeSession.status.notin_([Status.COMPLETED, Status.CANCELLED]),
+            ).order_by(PracticeSession.created_at.desc(), PracticeSession.id.desc()).limit(1).with_for_update()
+        )
+
+    def ongoing(self, owner_id: int) -> list[dict]:
+        rows = self._session.execute(
+            select(PracticeSession.project_id, PracticeSession.template_id)
+            .where(PracticeSession.owner_user_id == owner_id,
+                   PracticeSession.status.notin_([Status.COMPLETED, Status.CANCELLED])).distinct()
+        )
+        return [dict(row._mapping) for row in rows]
 
     def get_session(
         self, session_id: str, owner_id: int, lock: bool = False

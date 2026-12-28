@@ -909,6 +909,7 @@ CREATE TABLE submission_versions (
     request_key VARCHAR(64) NOT NULL,
     request_payload JSON NOT NULL,
     summary TEXT NOT NULL,
+    practice_snapshot JSON NULL,
     repository_url VARCHAR(1024) NULL,
     repository_ref VARCHAR(100) NULL,
     source_project_id BIGINT UNSIGNED NULL,
@@ -935,6 +936,16 @@ ALTER TABLE submissions
     ADD CONSTRAINT fk_submission_latest FOREIGN KEY (id, latest_version_number)
         REFERENCES submission_versions (submission_id, version_number) ON DELETE RESTRICT;
 
+CREATE TABLE class_review_batches (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    class_id BIGINT UNSIGNED NOT NULL,
+    job_id VARCHAR(64) NOT NULL UNIQUE,
+    source_cutoff DATETIME(6) NOT NULL,
+    metrics JSON NOT NULL,
+    CONSTRAINT fk_review_batch_class FOREIGN KEY (class_id) REFERENCES teaching_classes(id),
+    INDEX ix_review_batch_cutoff (class_id, source_cutoff, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE feedback (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     submission_id BIGINT UNSIGNED NOT NULL,
@@ -943,6 +954,7 @@ CREATE TABLE feedback (
     teacher_membership_id BIGINT UNSIGNED NOT NULL,
     decision VARCHAR(16) NOT NULL,
     comment TEXT NOT NULL,
+    issues JSON NULL,
     created_at DATETIME(6) NOT NULL,
     learning_record_id BIGINT UNSIGNED NULL,
     CONSTRAINT pk_feedback PRIMARY KEY (id),

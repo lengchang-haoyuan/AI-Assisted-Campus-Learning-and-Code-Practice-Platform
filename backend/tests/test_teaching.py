@@ -253,6 +253,16 @@ class TeachingServiceTests(unittest.TestCase):
         )
         return self.repository.assignments[result.id]
 
+    def test_catalog_assignment_uses_original_question(self) -> None:
+        draft = self.service.create_assignment(
+            self.teacher_a, class_id=self.class_a.id, title="客户端标题", instructions="客户端描述",
+            learning_objectives=["序列"], acceptance_criteria=["通过样例"], due_at=None,
+            source_project_id=None, practice_template_id="py-trim-total",
+        )
+        self.assertIn("去掉最高与最低分", draft.title)
+        self.assertEqual(draft.source_project_snapshot["signature"], "trim_total(scores)")
+        self.assertIn(draft.source_project_snapshot["description"], draft.instructions)
+
     def test_two_teachers_and_students_are_isolated_by_class(self) -> None:
         self.add_student_a()
         with self.assertRaises(ResourceNotFoundError):
@@ -270,6 +280,19 @@ class TeachingServiceTests(unittest.TestCase):
                 due_at=datetime.now(UTC) + timedelta(days=1),
                 source_project_id=None,
             )
+
+    def test_admin_assigns_promoted_student_to_this_class_only(self) -> None:
+        member = self.add_student_a()
+        self.repository.campus_memberships[3].role = CampusRole.TEACHER
+        args = dict(class_id=self.class_a.id, member_id=member.id,
+                    expected_revision=member.revision, member_role=ClassMemberRole.TEACHER)
+        with self.assertRaises(PermissionDeniedError):
+            self.service.update_member(self.teacher_a, **args)
+        assigned = self.service.update_member(self.admin, **args)
+        self.assertEqual(assigned.id, member.id)
+        self.assertTrue(self.service.get_class(self.student_a, class_id=self.class_a.id).can_create_assignments)
+        with self.assertRaises(ResourceNotFoundError):
+            self.service.review_summary(self.teacher_b, self.class_a.id)
 
     def test_member_role_duplicate_and_inactive_target_are_rejected(self) -> None:
         self.add_student_a()

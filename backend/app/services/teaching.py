@@ -21,6 +21,7 @@ from app.models.teaching import (
     TeachingClassStatus,
 )
 from app.models.user import User
+from app.practice.templates import ACTIVE_TEMPLATES, TEMPLATE_VERSION, get_template
 from app.repositories.teaching import TeachingRepository
 from app.services.auth import UserIdentity
 
@@ -52,6 +53,7 @@ class ClassMemberData:
     user_id: int
     username: str
     member_role: ClassMemberRole
+    campus_role: CampusRole
     status: ClassMembershipStatus
     joined_at: datetime
     left_at: datetime | None
@@ -120,7 +122,8 @@ class TeachingService:
         member = self._repository.class_membership(
             class_id, actor.id, for_update=for_update
         )
-        if member is None or member.status != ClassMembershipStatus.ACTIVE:
+        if (member is None or member.status != ClassMembershipStatus.ACTIVE
+                or member.member_role.value != actor.role.value):
             raise ResourceNotFoundError("教学班不存在")
         return teaching_class, member
 
@@ -188,6 +191,7 @@ class TeachingService:
             user_id=user.id,
             username=user.username,
             member_role=value.member_role,
+            campus_role=campus_member.role,
             status=value.status,
             joined_at=value.joined_at,
             left_at=value.left_at,
@@ -359,6 +363,29 @@ class TeachingService:
             teaching_class.revision += 1
         return self._class_data(teaching_class, actor, member)
 
+    def _review_batch(self, current_user: UserIdentity, class_id: int, job_id: str | None = None):
+        actor = self._actor(current_user)
+        _, member = self._scoped_class(class_id, actor, allow_admin=False)
+        if not self._is_class_teacher(actor, member):
+            raise PermissionDeniedError("仅本班任课教师可以查看退回问题")
+        return self._repository.review_batch(class_id, job_id)
+
+    def review_summary(self, current_user: UserIdentity, class_id: int):
+        batch = self._review_batch(current_user, class_id)
+        if batch is None:
+            return None
+        ids = {row["assignment_id"] for row in batch.metrics if row["assignment_id"] is not None}
+        return {"job_id": batch.job_id, "source_cutoff": batch.source_cutoff,
+                "assignments": self._repository.review_titles(class_id, ids), "metrics": batch.metrics}
+
+    def review_examples(self, current_user: UserIdentity, class_id: int,
+                        job_id: str, metric: int, page: int):
+        batch = self._review_batch(current_user, class_id, job_id)
+        if batch is None or metric >= len(batch.metrics):
+            raise ResourceNotFoundError("该批次或分类不存在")
+        ids = batch.metrics[metric]["feedback_ids"]
+        return self._repository.review_examples(class_id, ids[(page - 1) * 20:page * 20])
+
     def members(
         self,
         current_user: UserIdentity,
@@ -427,7 +454,7 @@ class TeachingService:
             if self._repository.class_membership(
                 class_id, campus_membership_id, for_update=True
             ) is not None:
-                raise ConflictError("该成员已经加入过此班级")
+                raise ConflictError("该成员已有班级记录，请由管理员在成员列表核对班内角色")
             value = ClassMembership(
                 class_id=class_id,
                 campus_membership_id=campus_membership_id,
@@ -447,7 +474,8 @@ class TeachingService:
         class_id: int,
         member_id: int,
         expected_revision: int,
-        status: ClassMembershipStatus,
+        status: ClassMembershipStatus | None = None,
+        member_role: ClassMemberRole | None = None,
     ) -> ClassMemberData:
         with self._repository.transaction():
             actor = self._actor(current_user)
@@ -462,6 +490,20 @@ class TeachingService:
             if target is None:
                 raise ResourceNotFoundError("班级成员不存在")
             self._assert_revision(target.revision, expected_revision)
+            if member_role is not None:
+                if actor.role != CampusRole.ADMINISTRATOR:
+                    raise PermissionDeniedError("仅管理员可调整班内角色")
+                row = self._repository.campus_member_with_user(target.campus_membership_id)
+                if not row or not row[1].is_active or row[0].status != MembershipStatus.ACTIVE:
+                    raise ConflictError("目标校园成员当前不可用")
+                if row[0].role.value != member_role.value:
+                    raise ConflictError("请先核对校园身份与班内角色")
+                # 保留成员主键，历史提交和批改仍归原成员。
+                target.member_role = member_role
+                target.status = ClassMembershipStatus.ACTIVE
+                target.left_at = None
+                target.revision += 1
+                return self._member_data(target, *row)
             if target.status != ClassMembershipStatus.ACTIVE:
                 raise ConflictError("该成员已经退出或被移除")
             is_self_leave = (
@@ -502,6 +544,7 @@ class TeachingService:
         acceptance_criteria: list[str],
         due_at: datetime | None,
         source_project_id: int | None,
+        practice_template_id: str | None = None,
     ) -> TeachingAssignmentData:
         self._validate_future_due(due_at, required=False)
         with self._repository.transaction():
@@ -511,9 +554,21 @@ class TeachingService:
             )
             if not self._teacher_can_manage(actor, member, teaching_class):
                 raise PermissionDeniedError("只有本班有效教师可以创建任务")
-            project_id, snapshot = self._snapshot_for_project(
-                source_project_id, current_user.id
-            )
+            if practice_template_id is not None:
+                key = (practice_template_id, TEMPLATE_VERSION)
+                if source_project_id is not None or key not in ACTIVE_TEMPLATES or not practice_template_id.startswith("py-"):
+                    raise InputError("请单独选择项目库中的标准练习")
+                task = get_template(*key)
+                title = task["title"]
+                instructions = f'{task["task"]}\n实现函数 {task["function_signature"]}'
+                project_id = None
+                snapshot = {
+                    "practice_template_id": practice_template_id, "template_version": key[1],
+                    "name": title, "description": task["task"], "signature": task["function_signature"],
+                    "captured_at": datetime.now(UTC).isoformat(),
+                }
+            else:
+                project_id, snapshot = self._snapshot_for_project(source_project_id, current_user.id)
             value = TeachingAssignment(
                 class_id=class_id,
                 created_by_class_membership_id=member.id,
@@ -606,6 +661,12 @@ class TeachingService:
             if any(values.get(name, getattr(value, name)) is None for name in required_fields):
                 raise ConflictError("教学任务必填内容不完整，请先修复后再更新")
             if value.status == TeachingAssignmentStatus.DRAFT:
+                if (value.source_project_snapshot or {}).get("practice_template_id") and (
+                    "source_project_id" in values or any(
+                        key in values and values[key] != getattr(value, key) for key in ("title", "instructions")
+                    )
+                ):
+                    raise ConflictError("项目库原题已绑定，请另建任务更换题目")
                 if "due_at" in values:
                     self._validate_future_due(values["due_at"], required=False)  # type: ignore[arg-type]
                 for field_name in (

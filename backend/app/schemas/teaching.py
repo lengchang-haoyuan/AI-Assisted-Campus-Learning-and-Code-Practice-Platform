@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.models.campus import CampusRole
+from app.models.submission import ReviewIssue
 from app.models.teaching import (
     ClassMemberRole,
     ClassMembershipStatus,
@@ -91,6 +93,37 @@ class TeachingClassPageResponse(BaseModel):
     total_pages: int
 
 
+class ReviewMetric(BaseModel):
+    assignment_id: int | None
+    version_number: int | None
+    issue: ReviewIssue | Literal["unclassified"]
+    students: int = Field(ge=1)
+    returns: int = Field(ge=1)
+    repeated: int = Field(ge=0)
+    median_seconds: float | None = Field(ge=0)
+    outstanding: int = Field(ge=0)
+
+
+class PublishedReviewMetric(ReviewMetric):
+    feedback_ids: list[int]
+
+
+class ReviewSummary(BaseModel):
+    job_id: str
+    source_cutoff: datetime
+    assignments: dict[int, str]
+    metrics: list[ReviewMetric]
+
+
+class ReviewExample(BaseModel):
+    submission_id: int
+    assignment_title: str
+    version_number: int
+    student_username: str
+    comment: str
+    created_at: datetime
+
+
 class ClassMemberCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -102,7 +135,14 @@ class ClassMemberUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_revision: int = Field(ge=1)
-    status: ClassMembershipStatus
+    status: ClassMembershipStatus | None = None
+    member_role: ClassMemberRole | None = None
+
+    @model_validator(mode="after")
+    def one_change(self):
+        if (self.status is None) == (self.member_role is None):
+            raise ValueError("请单独修改成员状态或班内角色")
+        return self
 
 
 class ClassMemberResponse(BaseModel):
@@ -113,6 +153,7 @@ class ClassMemberResponse(BaseModel):
     user_id: int
     username: str
     member_role: ClassMemberRole
+    campus_role: CampusRole
     status: ClassMembershipStatus
     joined_at: datetime
     left_at: datetime | None
@@ -136,6 +177,7 @@ class TeachingAssignmentCreateRequest(BaseModel):
     acceptance_criteria: list[str] = Field(min_length=1, max_length=30)
     due_at: datetime | None = None
     source_project_id: int | None = Field(default=None, ge=1)
+    practice_template_id: str | None = Field(default=None, max_length=64)
 
     _normalize_text = field_validator("title", "instructions", mode="before")(
         normalize_text

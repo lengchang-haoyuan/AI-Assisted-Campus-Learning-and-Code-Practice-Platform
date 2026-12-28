@@ -9,6 +9,7 @@ from app.models.learning import LearningRecord
 from app.models.submission import (
     Feedback,
     FeedbackDecision,
+    ReviewIssue,
     Notification,
     Submission,
     SubmissionStatus,
@@ -86,6 +87,7 @@ class SubmissionService:
             "id": value.id,
             "decision": value.decision,
             "comment": value.comment,
+            "issues": value.issues or [],
             "created_at": value.created_at,
         }
 
@@ -94,6 +96,7 @@ class SubmissionService:
             "id": value.id,
             "version_number": value.version_number,
             "summary": value.summary,
+            "practice_snapshot": value.practice_snapshot,
             "repository_url": value.repository_url,
             "repository_ref": value.repository_ref,
             "source_project_title": value.source_project_title,
@@ -133,6 +136,7 @@ class SubmissionService:
             actor.role == CampusRole.TEACHER
             and member is not None
             and member.member_role == ClassMemberRole.TEACHER
+            and member.id != value.student_membership_id
             and member.status == ClassMembershipStatus.ACTIVE
             and latest is not None
             and latest.status == SubmissionStatus.SUBMITTED
@@ -171,6 +175,22 @@ class SubmissionService:
             "is_owner": is_owner,
         }
 
+    def assignment_exercise(self, current_user: UserIdentity, assignment_id: int) -> dict:
+        actor = self._actor(current_user)
+        assignment = self._repository.assignment(assignment_id)
+        if assignment is None:
+            raise ResourceNotFoundError("教学任务不存在")
+        member = self._repository.class_membership(assignment.class_id, actor.id)
+        self._student_member(actor, member, active=True)
+        teaching_class = self._repository.teaching_class(assignment.class_id)
+        if teaching_class is None:
+            raise ResourceNotFoundError("教学班不存在")
+        self._assert_open_submission(teaching_class, assignment, datetime.now(UTC))
+        snapshot = assignment.source_project_snapshot
+        if not snapshot or not snapshot.get("practice_template_id"):
+            raise ConflictError("该作业没有关联项目库练习")
+        return snapshot
+
     def submit(
         self,
         current_user: UserIdentity,
@@ -182,6 +202,7 @@ class SubmissionService:
         repository_url: str | None,
         repository_ref: str | None,
         source_project_id: int | None,
+        practice_attempt_id: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         discovered = self._repository.assignment(assignment_id)
         if discovered is None:
@@ -214,6 +235,12 @@ class SubmissionService:
                 "repository_ref": repository_ref,
                 "source_project_id": source_project_id,
             }
+            task = assignment.source_project_snapshot or {}
+            template_id = task.get("practice_template_id")
+            if bool(template_id) != bool(practice_attempt_id):
+                raise ConflictError("请按作业要求提交对应的练习代码")
+            if practice_attempt_id:
+                payload["practice_attempt_id"] = practice_attempt_id
             submission = self._repository.submission_for_student(
                 assignment.id, student_member.id, for_update=True
             )
@@ -248,12 +275,24 @@ class SubmissionService:
                 if latest is None or latest.status != SubmissionStatus.RETURNED:
                     raise ConflictError("当前版本尚未退回，不能追加新版本")
 
+            practice_snapshot = None
+            if practice_attempt_id:
+                code = self._repository.practice_code(
+                    current_user.id, practice_attempt_id, template_id, task["template_version"]
+                )
+                if code is None:
+                    raise ResourceNotFoundError("找不到本人在这道题下保存的代码")
+                practice_snapshot = {
+                    "template_id": template_id, "template_version": task["template_version"],
+                    "task": task["description"], "signature": task["signature"], "code": code,
+                }
             version_number = (submission.latest_version_number or 0) + 1
             version = SubmissionVersion(
                 submission_id=submission.id,
                 version_number=version_number,
                 request_key=request_key,
                 request_payload=payload,
+                practice_snapshot=practice_snapshot,
                 summary=summary,
                 repository_url=repository_url,
                 repository_ref=repository_ref,
@@ -399,6 +438,7 @@ class SubmissionService:
         expected_revision: int,
         decision: FeedbackDecision,
         comment: str,
+        issues: list[ReviewIssue] | None = None,
     ) -> tuple[dict[str, Any], bool]:
         discovered = self._repository.submission(submission_id)
         if discovered is None:
@@ -417,6 +457,8 @@ class SubmissionService:
                 discovered.class_id, actor.id, for_update=True
             )
             teacher = self._teacher_member(actor, member)
+            if teacher.id == discovered.student_membership_id:
+                raise PermissionDeniedError("不能评阅本人曾提交的作业")
             submission = self._repository.submission(submission_id, for_update=True)
             if submission is None:
                 raise ResourceNotFoundError("提交不存在")
@@ -429,7 +471,8 @@ class SubmissionService:
                 submission.id, version_number, for_update=True
             )
             if existing is not None:
-                if existing.decision == decision and existing.comment == comment:
+                if (existing.decision == decision and existing.comment == comment
+                        and set(existing.issues or []) == set(issues or [])):
                     return self._feedback_data(existing) or {}, True
                 raise ConflictError("该版本已经完成评阅")
             if submission.latest_version_number != version_number:
@@ -482,6 +525,7 @@ class SubmissionService:
                 teacher_membership_id=teacher.id,
                 decision=decision,
                 comment=comment,
+                issues=sorted(issues) if issues else None,
                 created_at=now,
                 learning_record_id=learning_record_id,
             )

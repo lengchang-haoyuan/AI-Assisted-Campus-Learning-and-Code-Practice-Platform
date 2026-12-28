@@ -81,8 +81,9 @@ async function revokeSessions(): Promise<void> {
       <div class="campus-card">
         <span class="campus-kicker">校园资格</span>
         <h2>{{ membership ? (membership.role === 'administrator' ? '校园管理员' : membership.role === 'teacher' ? '教师' : '学生') : '尚未加入校园试点' }}</h2>
-        <p>{{ membership ? `状态 ${membership.status} · 身份版本 ${membership.revision}` : '普通账号和私人数据保持可用，校园范围需定向邀请。' }}</p>
+        <p>{{ membership ? `校园身份编号 #${membership.id} · 状态 ${membership.status} · 身份版本 ${membership.revision}` : '普通账号和私人数据保持可用，校园范围需定向邀请。' }}</p>
         <RouterLink v-if="membership?.role === 'administrator' && membership.status === 'active'" class="primary-command" to="/campus/admin/accounts">管理校园账号</RouterLink>
+        <RouterLink v-else-if="membership?.status === 'active'" class="primary-command" to="/campus/classes">{{ membership.role === 'teacher' ? '我的任教班 · 创建教学班' : '我的教学班' }}</RouterLink>
         <RouterLink v-else-if="!membership" class="secondary-command" to="/campus/join">兑换邀请</RouterLink>
       </div>
       <div class="campus-card">

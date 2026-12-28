@@ -1,17 +1,26 @@
 """S10 source-2.0的有限投影；不读取代码、Prompt或反馈正文。"""
 
+import json
+from pathlib import Path
+
+_CATALOG = Path(__file__).resolve().parents[1] / "backend/app/practice/exercises.json"
+TEMPLATE_IDS = ["python-learning-csv", "python-group-csv", *(
+    row["id"] for row in json.loads(_CATALOG.read_text(encoding="utf-8"))
+)]
+
 SOURCE_VERSION = "scholarhub-source-2.0"
 METRIC_VERSION = "learning-process-2.0"
 QUALITY_VERSION = "quality-2.0"
 COHORT_RULE = "sessions_created_in_window;state_at_snapshot;events_in_window_before_cutoff"
 STATUSES = ["ready", "running", "waiting_submission", "waiting_revision", "waiting_confirmation", "failed", "cancelled", "completed"]
 EVENT_TYPES = ["session_created", "session_started", "guidance_requested", "attempt_submitted", "review_started", "review_finished", "review_failed", "criterion_issue", "revision_requested", "step_confirmed", "session_cancelled", "session_resumed", "session_completed"]
-ISSUE_TYPES = ["missing_header_validation", "row_validation", "csv_quoting", "counting", "zero_as_missing", "unknown_as_known", "sum_error", "empty_result_contract", "external_io"]
 CRITERION_ISSUES = {
-    "C01": ["missing_header_validation"], "C02": ["row_validation", "csv_quoting"],
-    "C03": ["counting", "zero_as_missing", "unknown_as_known"], "C04": ["sum_error"],
-    "C05": ["empty_result_contract"], "C06": ["external_io"],
+    "C01": ["missing_header_validation", "signature_error"], "C02": ["row_validation", "csv_quoting", "input_error"],
+    "C03": ["counting", "zero_as_missing", "unknown_as_known", "boundary_error"], "C04": ["sum_error", "logic_error"],
+    "C05": ["empty_result_contract", "return_error"], "C06": ["external_io"],
 }
+
+ISSUE_TYPES = [kind for kinds in CRITERION_ISSUES.values() for kind in kinds]
 
 
 def field(name, kind, nullable=False, values=None):
@@ -24,7 +33,7 @@ def field(name, kind, nullable=False, values=None):
 PRACTICE_DEFINITIONS = {
     "practice_sessions": [
         field("id", "CHAR(36)"), field("owner_user_id", "BIGINT"), field("project_id", "BIGINT"),
-        field("template_id", "VARCHAR(64)", values=["python-learning-csv", "python-group-csv"]),
+        field("template_id", "VARCHAR(64)", values=TEMPLATE_IDS),
         field("template_version", "VARCHAR(32)", values=["1.0"]), field("context_version", "INTEGER"),
         field("current_step_key", "VARCHAR(32)", values=["understand", "implement"]),
         field("status", "VARCHAR(32)", values=STATUSES), field("revision", "INTEGER"),
@@ -48,7 +57,7 @@ PRACTICE_DEFINITIONS = {
         field("criterion_id", "VARCHAR(8)", True, ["C01", "C02", "C03", "C04", "C05", "C06"]),
         field("issue_type", "VARCHAR(64)", True, ISSUE_TYPES),
         field("confirmation_kind", "VARCHAR(32)", True, ["understanding", "practice_owner"]),
-        field("occurred_at", "DATETIME"), field("template_id", "VARCHAR(64)", values=["python-learning-csv", "python-group-csv"]),
+        field("occurred_at", "DATETIME"), field("template_id", "VARCHAR(64)", values=TEMPLATE_IDS),
         field("template_version", "VARCHAR(32)", values=["1.0"]),
         field("step_key", "VARCHAR(32)", values=["understand", "implement"]),
         field("context_version", "INTEGER"), field("revision", "INTEGER"),

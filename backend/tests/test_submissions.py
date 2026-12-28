@@ -6,13 +6,13 @@ from unittest.mock import Mock
 
 from pydantic import ValidationError
 
-from app.core.exceptions import ConflictError, ResourceNotFoundError
+from app.core.exceptions import ConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.api.deps import get_current_user, get_submission_service
 from app.main import create_app
 from app.models.campus import CampusMembership, CampusRole, MembershipStatus
 from app.models.learning import LearningRecord
 from app.models.project import Project
-from app.models.submission import Feedback, FeedbackDecision, Notification, Submission, SubmissionStatus, SubmissionVersion
+from app.models.submission import Feedback, FeedbackDecision, Notification, ReviewIssue, Submission, SubmissionStatus, SubmissionVersion
 from app.models.teaching import ClassMemberRole, ClassMembership, ClassMembershipStatus, TeachingAssignment, TeachingAssignmentStatus, TeachingClass, TeachingClassStatus
 from app.models.user import User
 from app.schemas.submission import SubmissionCreateRequest
@@ -287,6 +287,36 @@ class SubmissionServiceTests(unittest.TestCase):
             source_project_id=501,
         )
 
+    def test_practice_submission_requires_own_matching_attempt(self) -> None:
+        self.repository.assignments[401].source_project_snapshot = {
+            "practice_template_id": "py-trim-total", "template_version": "1.0",
+            "description": "去掉最高与最低分", "signature": "trim_total(scores)",
+        }
+        with self.assertRaises(ConflictError):
+            self.submit("missing_code")
+        self.repository.practice_code = lambda *args: (
+            "def trim_total(scores): pass" if args == (3, "mine", "py-trim-total", "1.0") else None
+        )
+        def send(attempt):
+            return self.service.submit(
+                self.student_a, assignment_id=401, request_key=attempt, expected_latest_version=0,
+                summary="第一次提交", repository_url=None, repository_ref=None, source_project_id=None,
+                practice_attempt_id=attempt,
+            )
+        work, _ = send("mine")
+        self.assertEqual(work["latest_version"]["practice_snapshot"]["code"], "def trim_total(scores): pass")
+        self.assertTrue(send("mine")[1])
+
+    def test_teacher_cannot_review_own_student_history(self) -> None:
+        work, _ = self.submit("self_review")
+        self.repository.campus[3].role = CampusRole.TEACHER
+        self.repository.members[303].member_role = ClassMemberRole.TEACHER
+        self.assertFalse(self.service.get_submission(self.student_a, submission_id=work["id"])["can_review"])
+        with self.assertRaises(PermissionDeniedError):
+            self.service.feedback(self.student_a, submission_id=work["id"], version_number=1,
+                                  expected_revision=work["revision"], decision=FeedbackDecision.ACCEPT,
+                                  comment="自评")
+
     def test_return_resubmit_accept_and_notifications_keep_history(self) -> None:
         pending = self.service.pending_assignments(self.student_a, page=1, page_size=20)
         self.assertEqual(pending["total"], 1)
@@ -302,6 +332,7 @@ class SubmissionServiceTests(unittest.TestCase):
             expected_revision=v1["revision"],
             decision=FeedbackDecision.RETURN,
             comment="请补充空字符串测试",
+            issues=[ReviewIssue.LOGIC, ReviewIssue.OTHER],
         )
         self.assertFalse(replayed)
         self.assertEqual(returned["decision"], FeedbackDecision.RETURN)
@@ -322,6 +353,7 @@ class SubmissionServiceTests(unittest.TestCase):
         history = self.service.versions(
             self.student_a, submission_id=v2["id"], page=1, page_size=20
         )
+        self.assertEqual(history["items"][1]["feedback"]["issues"], ["logic", "other"])
         self.assertEqual([item["status"] for item in history["items"]], [SubmissionStatus.ACCEPTED, SubmissionStatus.RETURNED])
         self.assertEqual(len(self.repository.learning_records), 1)
         record = next(iter(self.repository.learning_records.values()))
@@ -497,14 +529,20 @@ class SubmissionAPITests(unittest.TestCase):
         result = {
             "id": 8,
             "decision": "return",
+            "issues": ["logic"],
             "comment": "补充边界测试",
             "created_at": NOW,
         }
         body = {
             "expected_revision": 1,
             "decision": "return",
+            "issues": ["logic"],
             "comment": "补充边界测试",
         }
+        for invalid in ([], ["missing"], ["logic", "logic"]):
+            response = request(self.app, "POST", "/api/v1/campus/submissions/1/versions/1/feedback",
+                               body={**body, "issues": invalid})
+            self.assertEqual(response.status_code, 422)
         self.service.feedback.return_value = (result, False)
         created = request(
             self.app,

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, status
 
-from app.api.deps import CurrentUser
+from app.api.deps import CommunityServiceDependency, CurrentUser, SubmissionServiceDependency
 from app.practice.templates import ACTIVE_TEMPLATES, public_template
 from app.api.practice_deps import PracticeServiceDependency
 from app.schemas.practice import PracticeActionRequest, PracticeSessionCreate, PracticeAttemptSubmission
@@ -11,6 +11,30 @@ from app.schemas.practice import PracticeActionRequest, PracticeSessionCreate, P
 router = APIRouter(tags=["practice-sessions"])
 
 ProjectId = Annotated[int, Path(ge=1)]
+
+
+@router.get("/practice-templates/ongoing", summary="本人未结束的练习")
+def ongoing(current_user: CurrentUser, service: PracticeServiceDependency) -> list[dict]:
+    return service.repo.ongoing(current_user.id)
+
+
+@router.post("/projects/{project_id}/practice-launch", summary="准备资料并开始或继续本人练习")
+def launch(project_id: ProjectId, current_user: CurrentUser, service: PracticeServiceDependency) -> dict:
+    return service.launch(current_user.id, project_id)
+
+
+@router.post("/community/projects/{project_id}/practice-launch", summary="从社区公开题目进入个人练习")
+def launch_community(project_id: ProjectId, current_user: CurrentUser, service: PracticeServiceDependency,
+                     community: CommunityServiceDependency) -> dict:
+    return service.launch(current_user.id, project_id,
+                          community=lambda: community.get_project(project_id, current_user))
+
+
+@router.post("/campus/assignments/{assignment_id}/practice-launch", summary="从班级作业进入本人的同题练习")
+def launch_assignment(assignment_id: ProjectId, current_user: CurrentUser,
+                      service: PracticeServiceDependency, submissions: SubmissionServiceDependency) -> dict:
+    snapshot = submissions.assignment_exercise(current_user, assignment_id)
+    return service.launch(current_user.id, assignment_id, assignment=snapshot)
 
 
 @router.get("/practice-templates", summary="可选编程题目")

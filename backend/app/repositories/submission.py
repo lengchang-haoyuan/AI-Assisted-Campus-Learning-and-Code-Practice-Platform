@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ConflictError
 from app.models.campus import CampusMembership
 from app.models.project import Project
+from app.models.practice import PracticeAttempt, PracticeSession
 from app.models.submission import Feedback, Notification, Submission, SubmissionStatus, SubmissionVersion
 from app.models.teaching import (
     ClassMemberRole,
@@ -169,6 +170,14 @@ class SubmissionRepository:
     def feedback_by_id(self, feedback_id: int) -> Feedback | None:
         return self._session.get(Feedback, feedback_id)
 
+    def practice_code(self, owner_id: int, attempt_id: str, template_id: str, version: str) -> str | None:
+        return self._session.scalar(
+            select(PracticeAttempt.code_text)
+            .join(PracticeSession, PracticeSession.id == PracticeAttempt.session_id)
+            .where(PracticeAttempt.id == attempt_id, PracticeSession.owner_user_id == owner_id,
+                   PracticeSession.template_id == template_id, PracticeSession.template_version == version)
+        )
+
     def owned_project(self, project_id: int, user_id: int) -> Project | None:
         return self._session.scalar(
             select(Project).where(Project.id == project_id, Project.owner_id == user_id)
@@ -235,6 +244,9 @@ class SubmissionRepository:
             count_statement = count_statement.where(
                 Submission.assignment_id == assignment_id
             )
+        if pending_only and teacher:
+            statement = statement.where(Submission.student_membership_id != ClassMembership.id)
+            count_statement = count_statement.where(Submission.student_membership_id != ClassMembership.id)
         if pending_only:
             pending = select(SubmissionVersion.submission_id).where(
                 SubmissionVersion.submission_id == Submission.id,

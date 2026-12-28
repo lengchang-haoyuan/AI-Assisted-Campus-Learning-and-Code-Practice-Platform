@@ -1,9 +1,35 @@
+import type { ReviewIssue } from './submission'
 import type { JsonValue } from './project'
 
 export type TeachingClassStatus = 'active' | 'archived'
 export type ClassMemberRole = 'teacher' | 'student'
 export type ClassMembershipStatus = 'active' | 'left' | 'removed'
 export type TeachingAssignmentStatus = 'draft' | 'published' | 'closed' | 'archived'
+
+export interface ReviewSummary {
+  job_id: string
+  source_cutoff: string
+  assignments: Record<number, string>
+  metrics: {
+    assignment_id: number | null
+    version_number: number | null
+    issue: ReviewIssue | 'unclassified'
+    students: number
+    returns: number
+    repeated: number
+    median_seconds: number | null
+    outstanding: number
+  }[]
+}
+
+export interface ReviewExample {
+  submission_id: number
+  assignment_title: string
+  version_number: number
+  student_username: string
+  comment: string
+  created_at: string
+}
 
 export interface TeachingClassResponse {
   id: number
@@ -29,6 +55,7 @@ export interface ClassMemberResponse {
   campus_membership_id: number
   user_id: number
   username: string
+  campus_role: ClassMemberRole | 'administrator'
   member_role: ClassMemberRole
   status: ClassMembershipStatus
   joined_at: string
@@ -78,6 +105,7 @@ export interface TeachingClassUpdateInput extends Partial<TeachingClassCreateInp
 }
 
 export interface TeachingAssignmentCreateInput {
+  practice_template_id?: string | null
   title: string
   instructions: string
   learning_objectives: string[]

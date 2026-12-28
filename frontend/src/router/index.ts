@@ -144,6 +144,11 @@ const router = createRouter({
           component: () => import('@/views/ClassroomDetailView.vue'),
         },
         {
+          path: 'campus/classes/:classId/review-metrics',
+          name: 'class-review-metrics',
+          component: () => import('@/views/ClassReviewMetricsView.vue'),
+        },
+        {
           path: 'campus/assignments/:assignmentId',
           name: 'campus-assignment-detail',
           component: () => import('@/views/TeachingAssignmentDetailView.vue'),
@@ -177,10 +182,11 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const authStore = useAuthStore(pinia)
+  const restoring = !authStore.initialized && authStore.isLoggedIn
   if (!authStore.initialized) await authStore.restoreSession()
 
   if (to.meta.requiresAuth && !authStore.isLoggedIn) {
-    return { name: 'login', query: { redirect: to.fullPath } }
+    return { name: 'login', query: { redirect: to.fullPath, notice: restoring ? '登录已失效，请重新登录以刷新校园身份。' : undefined } }
   }
   if (to.meta.guestOnly && authStore.isLoggedIn) return { name: 'home' }
   if (to.meta.campusAdmin && authStore.isLoggedIn) {

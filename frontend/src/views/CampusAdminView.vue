@@ -62,7 +62,7 @@ async function issueInvite(): Promise<void> {
       reason: invite.reason.trim(),
     })
     oneTimeToken.value = result.token
-    notice.value = '邀请已创建。凭证仅显示本次，请通过已批准渠道交付。'
+    notice.value = '凭证仅显示本次。请交给本人在「个人资料 → 兑换邀请」使用，完成后重新登录。'
     invite.target = ''
     invite.reason = ''
     await load()
@@ -85,7 +85,9 @@ async function applyAccountOperation(account: AccountResponse): Promise<void> {
       : { reason: state.reason.trim(), expected_revision: account.membership?.revision, role: state.action }
   try {
     await updateAccount(account.user_id, input)
-    notice.value = '账号状态已更新，目标账号的旧会话已撤销。'
+    notice.value = state.action === 'teacher'
+      ? '请通知教师重新登录。已有班级请在目标班添加教师，或在成员列表确认任教。'
+      : '账号状态已更新，请通知对方重新登录。'
     state.reason = ''
     await load()
   } catch (error: unknown) {
@@ -128,7 +130,8 @@ onMounted(load)
 
 <template>
   <div class="page-shell campus-page campus-admin-page">
-    <header class="page-header"><div><span class="campus-kicker">P17 · 固定角色</span><h1>校园账号管理</h1><p>仅管理账号元数据、校园资格与一次性凭证，不读取私人项目、笔记、Context 或 AI 输入。</p></div></header>
+    <header class="page-header"><div><span class="campus-kicker">校园管理</span><h1>校园账号管理</h1><p>新成员先兑换邀请，已有校园身份可直接调整角色。教师重新登录后可建班，已有班级需单独指定任课教师。</p></div>
+      <RouterLink class="secondary-command" to="/campus/classes">管理教学班与任课教师</RouterLink></header>
     <div v-if="errorMessage" class="inline-alert is-error" role="alert">{{ errorMessage }}</div>
     <div v-if="notice" class="inline-alert is-success" role="status">{{ notice }}</div>
     <section v-if="oneTimeToken" class="campus-token-panel" aria-live="polite">
@@ -152,7 +155,7 @@ onMounted(load)
       <div v-if="loading" class="campus-state">正在加载…</div>
       <div v-else-if="accounts.length === 0" class="campus-state">没有匹配账号</div>
       <article v-for="account in accounts" v-else :key="account.user_id" class="campus-account-row">
-        <div><strong>{{ account.username }}</strong><span>{{ account.email }}</span><small>#{{ account.user_id }} · {{ account.account_enabled ? '账号启用' : '账号停用' }} · {{ account.membership ? `${account.membership.role} / ${account.membership.status}` : '无校园身份' }}</small></div>
+        <div><strong>{{ account.username }}</strong><span>{{ account.email }}</span><small>账号 #{{ account.user_id }} · {{ account.account_enabled ? '账号启用' : '账号停用' }} · {{ account.membership ? `校园身份 #${account.membership.id} · ${({ teacher: '教师', student: '学生', administrator: '管理员' })[account.membership.role]} / ${account.membership.status}` : '无校园身份' }}</small></div>
         <select v-model="operationState(account).action">
           <option :value="account.account_enabled ? 'disable' : 'enable'">{{ account.account_enabled ? '停用账号' : '启用账号' }}</option>
           <template v-if="account.membership && account.membership.status !== 'revoked'"><option value="suspend">暂停校园资格</option><option value="activate">恢复校园资格</option><option value="revoke">撤销校园资格</option><option value="student">调整为学生</option><option value="teacher">调整为教师</option><option value="administrator">调整为管理员</option></template>

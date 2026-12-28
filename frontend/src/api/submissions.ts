@@ -2,6 +2,7 @@ import { apiClient } from './client'
 import type {
   FeedbackDecision,
   FeedbackResponse,
+  ReviewIssue,
   NotificationPageResponse,
   NotificationResponse,
   PendingAssignmentPageResponse,
@@ -52,10 +53,11 @@ export async function createFeedback(
   expectedRevision: number,
   decision: FeedbackDecision,
   comment: string,
+  issues: ReviewIssue[],
 ): Promise<FeedbackResponse> {
   return (await apiClient.post<FeedbackResponse>(
     `/campus/submissions/${submissionId}/versions/${versionNumber}/feedback`,
-    { expected_revision: expectedRevision, decision, comment },
+    { expected_revision: expectedRevision, decision, comment, issues },
   )).data
 }
 

@@ -44,6 +44,7 @@ export interface ProjectFields {
 }
 
 export interface ProjectResponse extends ProjectFields {
+  practice_template_id?: string | null
   id: number
   owner: ProjectOwnerResponse
   tags: ProjectTagResponse[]

@@ -1,3 +1,4 @@
+from app.practice.templates import exercise_id, published_exercise_id
 from app.schemas.community import (
     CommentAuthorResponse,
     CommentListResponse,
@@ -92,6 +93,7 @@ def to_user_response(user: UserIdentity) -> UserResponse:
 
 def to_project_response(project: ProjectData) -> ProjectResponse:
     return ProjectResponse(
+        practice_template_id=exercise_id(project.name, project.description),
         id=project.id,
         name=project.name,
         description=project.description,
@@ -186,6 +188,7 @@ def to_community_project_response(
     project: CommunityProjectData,
 ) -> CommunityProjectResponse:
     return CommunityProjectResponse(
+        practice_template_id=published_exercise_id(project.name, project.description),
         id=project.id,
         publication_id=project.publication_id,
         publication_kind=project.publication_kind,

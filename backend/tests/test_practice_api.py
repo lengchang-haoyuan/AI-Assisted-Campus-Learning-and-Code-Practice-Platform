@@ -10,6 +10,8 @@ from app.api.deps import get_current_user, get_db_session
 from app.api.practice_deps import get_practice_service
 from app.main import create_app
 from app.services.auth import UserIdentity
+from app.practice.templates import EXERCISES, published_exercise_id
+from app.models.enums import ProjectStatus
 from tests.test_api_foundation import request
 from tests.test_practice_service import build_service
 
@@ -77,9 +79,33 @@ class PracticeAPITests(unittest.TestCase):
             },
         )
 
+    def test_launch_prepares_and_reuses_personal_exercise(self):
+        project = self.repo.state.projects[7]
+        project.name, project.description = EXERCISES[0]["name"], EXERCISES[0]["task"]
+        project.context_data = None
+        project.status = ProjectStatus.NOT_STARTED
+        url = "/api/v1/projects/7/practice-launch"
+        first = request(self.app, "POST", url).json()
+        item = self.repo.state.sessions[first["session_id"]]
+        self.assertEqual((item.template_id, item.current_step_key, item.status),
+                         ("py-add", "implement", "waiting_submission"))
+        self.assertIsNotNone(project.context_data)
+        self.assertEqual(request(self.app, "POST", url).json(), first)
+        self.assertEqual(len(self.repo.state.sessions), 1)
+        self.assertEqual(self.provider.requests, [])
+        self.user = current_user(2)
+        self.assertEqual(request(self.app, "POST", url).status_code, 404)
+
+    def test_public_exercise_notes_keep_original_task(self):
+        for task in EXERCISES:
+            intro = task["task"] + "\n\n练习要点：自行核对返回值"
+            self.assertEqual(published_exercise_id(task["name"], intro), task["id"])
+            self.assertIsNone(published_exercise_id(task["name"], "另一道题"))
+
     def test_catalog_and_versioned_session(self):
         catalog = request(self.app, "GET", "/api/v1/practice-templates").json()
-        self.assertEqual([t["template_id"] for t in catalog], ["python-learning-csv", "python-group-csv"])
+        self.assertEqual([t["template_id"] for t in catalog[:2]], ["python-learning-csv", "python-group-csv"])
+        self.assertEqual(len({t["template_id"] for t in catalog}), 62)
         item = self.create_session(template_id="python-group-csv")
         self.assertEqual(item["template"], catalog[1])
         for changes in ({"template_id": "unknown"}, {"template_version": "2.0"}):

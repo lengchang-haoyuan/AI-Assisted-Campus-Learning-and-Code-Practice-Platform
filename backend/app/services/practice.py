@@ -1,6 +1,7 @@
 """固定两步实践：短事务预约，事务外调用，按操作身份提交结果。"""
 
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -16,14 +17,17 @@ from app.context.context_schema import CORE_PROJECT_FIELD_MAP
 from app.context.project_context import InvalidProjectContextError, ProjectContext
 from app.core.exceptions import AgentOutputError, ConflictError, InputError, ResourceNotFoundError
 from app.models.ai import AIRequest, AIResult
-from app.models.enums import AIRequestStatus
+from app.models.enums import AIRequestStatus, ProjectDifficulty, ProjectStatus
+from app.models.project import Project
 from app.models.practice import PracticeAttempt, PracticeEvent, PracticeSession, PracticeSessionStatus as Status
 from app.practice.agent import PRACTICE_CONTEXT_FIELDS, PracticeGuidanceAgent, PracticeGuidanceOutput
 from app.practice.evidence import bind_review, initial_evidence
 from app.practice.review import PracticeReviewResult, PRACTICE_REVIEW_SCHEMA_VERSION
-from app.practice.templates import ACTIVE_TEMPLATES, public_template
+from app.practice.templates import ACTIVE_TEMPLATES, BY_NAME, TEMPLATE_VERSION, exercise_id, public_template, published_exercise_id
 from app.repositories.practice import PracticeRepository
 from app.services.ai import raise_ai_application_error
+from app.services.community import CommunityProjectData
+from app.services.project_context import ProjectContextService
 
 
 class PracticeService:
@@ -65,18 +69,68 @@ class PracticeService:
             if any(getattr(project, p) != getattr(context.values, c)
                    for c, p in CORE_PROJECT_FIELD_MAP.items()):
                 raise ConflictError("项目Context已过期，请先同步项目字段")
-            snapshot = context.to_storage()
-            snapshot["values"] = context.values.model_dump(mode="json", include=PRACTICE_CONTEXT_FIELDS)
-            # 保留版本/来源元数据；被排除的正文值完全不落实践快照。
-            item = PracticeSession(id=str(uuid4()), owner_user_id=owner_id, project_id=project_id,
-                template_id=template_id, template_version=template_version,
-                context_version=context.version, context_snapshot=snapshot,
-                current_step_key="understand", status=Status.READY, revision=1, step_outputs={})
-            self.repo.add(item)
-            self.repo.flush()
-            event = self._event(item, request_key + ":create", "session_created", payload)
-            self.repo.flush()
-            return self._detail(item, event)
+            return self._new_session(project, owner_id, context, payload, request_key)
+
+    def launch(self, owner_id: int, project_id: int, *,
+               community: Callable[[], CommunityProjectData] | None = None,
+               assignment: dict | None = None) -> dict:
+        with self.repo.transaction():
+            if community is None and assignment is None:
+                project = self.repo.get_project(project_id, owner_id, lock=True)
+                if project is None or project.status == ProjectStatus.ARCHIVED:
+                    raise ResourceNotFoundError("项目不存在")
+            else:
+                # 只使用社区服务返回的已审核快照和固定题库，不读取发布者的私有资料。
+                if community is not None:
+                    public = community()
+                    if not published_exercise_id(public.name, public.description):
+                        raise InputError("该社区作品没有关联练习题")
+                    name, difficulty = public.name, public.difficulty
+                else:
+                    if (not assignment or assignment["template_version"] != TEMPLATE_VERSION
+                            or exercise_id(assignment["name"], assignment["description"]) != assignment["practice_template_id"]):
+                        raise ConflictError("当前题库无法打开此作业版本")
+                    name, difficulty = assignment["name"], ProjectDifficulty.BEGINNER
+                row = BY_NAME[name]
+                project = self.repo.personal_exercise(owner_id, name, row["task"])
+                if project is None:
+                    project = Project(owner_id=owner_id, name=name, description=row["task"],
+                        language="Python", difficulty=difficulty,
+                        requirements=[{"description": "实现函数 " + row["signature"]},
+                                      {"description": "提示：" + row["hint"]},
+                                      {"description": "题目参考与改编：" + row["source"]}],
+                        output_requirement="实现函数并使用公开样例和边界输入自测。")
+                    self.repo.add(project)
+                    self.repo.flush()
+            template_id = exercise_id(project.name, project.description)
+            if not template_id:
+                raise InputError("项目未关联标准练习，请从题库选择题目")
+            previous = self.repo.latest_for_task(owner_id, project.id, template_id)
+            if previous:
+                return {"project_id": project.id, "session_id": previous.id}
+            context = ProjectContextService.prepare_for_practice(project)
+            payload = {"template_id": template_id, "template_version": TEMPLATE_VERSION,
+                       "expected_context_version": context.version}
+            item = self._new_session(project, owner_id, context, payload, str(uuid4()))
+            return {"project_id": project.id, "session_id": item["id"]}
+
+    def _new_session(self, project: Project, owner_id: int, context: ProjectContext,
+                     payload: dict, request_key: str) -> dict:
+        template_id, template_version = payload["template_id"], payload["template_version"]
+        direct = template_id.startswith("py-")
+        snapshot = context.to_storage()
+        snapshot["values"] = context.values.model_dump(mode="json", include=PRACTICE_CONTEXT_FIELDS)
+        # 保留版本/来源元数据；被排除的正文值完全不落实践快照。
+        item = PracticeSession(id=str(uuid4()), owner_user_id=owner_id, project_id=project.id,
+            template_id=template_id, template_version=template_version,
+            context_version=context.version, context_snapshot=snapshot,
+            current_step_key="implement" if direct else "understand",
+            status=Status.WAITING_SUBMISSION if direct else Status.READY, revision=1, step_outputs={})
+        self.repo.add(item)
+        self.repo.flush()
+        event = self._event(item, request_key + ":create", "session_created", payload)
+        self.repo.flush()
+        return self._detail(item, event)
 
     def list(self, owner_id: int, project_id: int, offset: int = 0, limit: int = 20) -> list[dict]:
         with self.repo.transaction():

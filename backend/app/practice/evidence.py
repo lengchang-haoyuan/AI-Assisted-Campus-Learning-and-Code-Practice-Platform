@@ -1,6 +1,7 @@
 """声明值核对与证据分栏；不导入、编译或执行提交代码。"""
 
 from copy import deepcopy
+import json
 from typing import Any
 
 from app.practice.templates import get_template
@@ -14,10 +15,8 @@ def compare_declared_outputs(declared: dict[str, Any], template_id: str = "pytho
     for vector in get_template(template_id, template_version)["public_output_vectors"]:
         expected = vector["expected"]
         actual = declared.get(vector["test_id"])
-        matches = (
-            isinstance(actual, dict)
-            and set(actual) == set(expected)
-            and all(type(actual[key]) is int and actual[key] == value for key, value in expected.items())
+        matches = vector["test_id"] in declared and (
+            json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
         )
         checks.append({"test_id": vector["test_id"], "matched": matches})
     return {

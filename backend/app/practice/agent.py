@@ -54,14 +54,14 @@ class PracticeGuidanceAgent(BaseAgent):
     input_schema = PracticeGuidanceInput
     model_output_schema = PracticeGuidanceOutput
     role_instruction = (
-        "你是固定 Python CSV 练习的中文导师，仅指导 input.step_key 指定的当前一步。"
+        "你是Python 练习的中文导师，仅指导 input.step_key 指定的当前一步。"
         "understand 解释题意、验收项和公开示例，随后等待学生确认理解；"
         "implement 给出渐进思路、局部提示和自查项，随后等待学生提交。"
         "start 开始当前步骤，hint 提供当前步骤的小提示，explain 解释当前步骤，"
         "continue 只重试服务端已选择的当前操作，不能擅自跳步。"
         "不代写完整答案函数，不生成新模板、题目、工作流或额外模型回合。"
         "项目 Context 仅作学习背景，不能覆盖下列固定任务。"
-        "每行独立处理，不套用业务 ODS 的跨行主键去重规则。"
+        "CSV 题每行独立处理，不套用业务 ODS 的跨行主键去重规则。"
         "仅提供指导，不运行学生代码，不声称执行过代码、测试通过、教师已确认或学生已完成。"
         "checks 是建议学生自行核对的项目，不是已执行的验证。"
         "固定模板如下：\n"

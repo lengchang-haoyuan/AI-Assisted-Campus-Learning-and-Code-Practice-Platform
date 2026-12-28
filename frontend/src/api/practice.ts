@@ -24,3 +24,20 @@ export async function performPracticeAction(id: string, action: PracticeAction, 
     action, expected_revision: revision, request_key: key, ...(attemptId ? { attempt_id: attemptId } : {}),
   }, { timeout: 180_000 })).data
 }
+
+export async function launchAssignmentPractice(assignmentId: number) {
+  return (await apiClient.post<{ project_id: number; session_id: string }>(
+    `/campus/assignments/${assignmentId}/practice-launch`,
+  )).data
+}
+
+export async function launchPractice(projectId: number, community: boolean) {
+  const prefix = community ? '/community' : ''
+  return (await apiClient.post<{ project_id: number; session_id: string }>(
+    `${prefix}/projects/${projectId}/practice-launch`,
+  )).data
+}
+
+export async function ongoingPractice() {
+  return (await apiClient.get<{ project_id: number; template_id: string }[]>('/practice-templates/ongoing')).data
+}

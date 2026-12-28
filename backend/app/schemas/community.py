@@ -47,6 +47,7 @@ class CommunityOwnerResponse(BaseModel):
 
 
 class CommunityProjectResponse(BaseModel):
+    practice_template_id: str | None = None
     model_config = ConfigDict(frozen=True)
     id: int
     publication_id: int

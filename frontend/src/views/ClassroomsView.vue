@@ -69,9 +69,10 @@ onMounted(() => void loadClasses())
   <div class="page-shell teaching-page">
     <header class="page-header teaching-header">
       <div>
-        <p class="page-kicker">Campus Practice</p>
-        <h1>教学班</h1>
-        <p>教师布置班级任务，学生查看已发布内容；个人课程与个人任务保持独立。</p>
+        <h1>{{ campusRole === 'teacher' ? '我的任教班' : '教学班' }}</h1>
+        <p v-if="campusRole === 'teacher'">创建教学班后可添加学生、发布任务。已有班级请联系管理员分配任教资格。</p>
+        <p v-else-if="campusRole === 'administrator'">选择目标班，使用校园身份编号添加教师，或在已有成员旁确认任教。</p>
+        <p v-else>进入教学班查看已发布的作业。</p>
       </div>
       <span v-if="campusRole" class="teaching-role-chip">{{ roleLabels[campusRole] }}</span>
     </header>

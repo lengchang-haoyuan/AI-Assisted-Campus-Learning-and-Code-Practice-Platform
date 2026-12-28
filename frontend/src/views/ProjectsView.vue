@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ongoingPractice } from '@/api/practice'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,6 +11,11 @@ import ProjectForm from '@/components/ProjectForm.vue'
 import { useProjectStore } from '@/stores/projects'
 import type { ProjectCreateInput, ProjectResponse } from '@/types/project'
 
+const ongoing = ref<Awaited<ReturnType<typeof ongoingPractice>>>([])
+onMounted(async () => {
+  try { ongoing.value = await ongoingPractice() }
+  catch { /* 进度标签加载失败时，开始按钮仍由服务端恢复未结束的会话。 */ }
+})
 const route = useRoute()
 const router = useRouter()
 const projectStore = useProjectStore()
@@ -139,6 +145,7 @@ onMounted(() => {
         v-for="project in visibleProjects"
         :key="project.id"
         :project="project"
+        :ongoing="ongoing.some(item => item.project_id === project.id && item.template_id === project.practice_template_id)"
         :image-url="getProjectCover(project)"
         :image-srcset="getProjectCoverSrcset(project)"
         @edit="editProject"

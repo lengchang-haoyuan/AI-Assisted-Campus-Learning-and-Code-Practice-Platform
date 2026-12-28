@@ -1,7 +1,58 @@
 from copy import deepcopy
-from typing import Literal
+import json
+from pathlib import Path
+from typing import Annotated
 
-TemplateId = Literal["python-learning-csv", "python-group-csv"]
+from pydantic import AfterValidator
+
+EXERCISES = json.loads(Path(__file__).with_name("exercises.json").read_text(encoding="utf-8"))
+BY_NAME = {row["name"]: row for row in EXERCISES}
+
+
+def exercise_id(name: str, description: str | None) -> str | None:
+    row = BY_NAME.get(name)
+    return row["id"] if row and row["task"] == description else None
+
+
+def published_exercise_id(name: str, description: str | None) -> str | None:
+    # 公开简介可在原题之后附上学习目标，练习本身仍来自固定题库。
+    return exercise_id(name, (description or "").partition("\n\n练习要点：")[0])
+
+
+FUNCTION_CHECKS = [
+    ("函数签名", "signature_error"), ("输入处理", "input_error"),
+    ("边界条件", "boundary_error"), ("算法逻辑", "logic_error"),
+    ("返回类型与结果", "return_error"), ("纯函数与静态边界", "external_io"),
+]
+
+
+def function_template(row: dict) -> dict:
+    vectors = []
+    for i, sample in enumerate(row["samples"], 1):
+        vector = {"test_id": f"P{i:02}", **sample}
+        # JSON 数组无法区分 list 和 tuple，明确标记题目要求的元组。
+        if row["id"] in ("py-teams", "py-clock"):
+            vector["tuple_result"] = True
+        if row["id"] == "py-course-totals":
+            vector["tuple_rows"] = True
+        args = vector["args"]
+        if vector.get("tuple_rows"):
+            args = [list(map(tuple, args[0]))]
+        expected = tuple(vector["expected"]) if vector.get("tuple_result") else vector["expected"]
+        vector["call"] = row["signature"].split("(")[0] + "(" + ", ".join(map(repr, args)) + ")"
+        vector["expected_repr"] = repr(expected)
+        vectors.append(vector)
+    return {
+        "template_id": row["id"], "template_version": "1.0", "title": row["name"],
+        "function_signature": row["signature"], "task": row["task"],
+        "output_fields": [], "output_contract": {"返回值": "使用 return 返回题目要求的结果。"},
+        "hint": row["hint"], "source": row["source"],
+        "criteria": [{"criterion_id": f"C{i:02}", "name": name, "issue_types": [issue]}
+                     for i, (name, issue) in enumerate(FUNCTION_CHECKS, 1)],
+        "public_output_vectors": vectors,
+        "steps": [{"step_key": "understand", "title": "读题", "goal": "核对输入和预期输出。"},
+                  {"step_key": "implement", "title": "编写代码", "goal": "运行样例，修改并提交代码。"}],
+    }
 
 TEMPLATE_ID = "python-learning-csv"
 TEMPLATE_VERSION = "1.0"
@@ -130,7 +181,17 @@ _GROUP["steps"][0]["goal"] = "理解类别约束、分组累加规则和未知�
 
 # 已有会话按原版本回放。停用时只从可选目录移除，保留历史定义。
 _TEMPLATES = {(t["template_id"], t["template_version"]): t for t in (_TEMPLATE, _GROUP)}
+_TEMPLATES.update({(row["id"], "1.0"): function_template(row) for row in EXERCISES})
 ACTIVE_TEMPLATES = tuple(_TEMPLATES)
+
+
+def known_template(value: str) -> str:
+    if (value, TEMPLATE_VERSION) not in _TEMPLATES:
+        raise ValueError("未知的练习题号")
+    return value
+
+
+TemplateId = Annotated[str, AfterValidator(known_template)]
 
 
 def get_template(template_id: str = TEMPLATE_ID, template_version: str = TEMPLATE_VERSION) -> dict:
@@ -139,5 +200,6 @@ def get_template(template_id: str = TEMPLATE_ID, template_version: str = TEMPLAT
 
 def public_template(template_id: str, template_version: str) -> dict:
     task = get_template(template_id, template_version)
-    task["starter_code"] = f"def {task['function_signature']}:\n    pass\n"
+    body = "raise NotImplementedError('请在这里实现函数')" if template_id.startswith("py-") else "pass"
+    task["starter_code"] = f"def {task['function_signature']}:\n    {body}\n"
     return task

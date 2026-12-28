@@ -2,9 +2,9 @@ from datetime import datetime
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.submission import FeedbackDecision, SubmissionStatus
+from app.models.submission import FeedbackDecision, ReviewIssue, SubmissionStatus
 
 
 ALLOWED_REPOSITORY_HOSTS = {"github.com", "gitlab.com", "gitee.com"}
@@ -23,6 +23,7 @@ class SubmissionCreateRequest(BaseModel):
 
     request_key: str = Field(min_length=8, max_length=64)
     expected_latest_version: int = Field(ge=0)
+    practice_attempt_id: str | None = Field(default=None, min_length=36, max_length=36)
     summary: str = Field(min_length=1, max_length=8000)
     repository_url: str | None = Field(default=None, max_length=1024)
     repository_ref: str | None = Field(default=None, max_length=100)
@@ -77,6 +78,16 @@ class FeedbackCreateRequest(BaseModel):
     decision: FeedbackDecision
     comment: str = Field(min_length=1, max_length=4000)
 
+    issues: list[ReviewIssue] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def check_issues(self):
+        if (self.decision == FeedbackDecision.RETURN) != bool(self.issues):
+            raise ValueError("退回时至少选择一类问题，通过时请清空问题分类")
+        if len(set(self.issues)) != len(self.issues):
+            raise ValueError("问题分类不能重复")
+        return self
+
     _normalize_comment = field_validator("comment", mode="before")(
         lambda value: value.strip() if isinstance(value, str) else value
     )
@@ -88,7 +99,16 @@ class FeedbackResponse(BaseModel):
     id: int
     decision: FeedbackDecision
     comment: str
+    issues: list[ReviewIssue] = Field(default_factory=list)
     created_at: datetime
+
+
+class SubmittedPractice(BaseModel):
+    template_id: str
+    template_version: str
+    task: str
+    signature: str
+    code: str
 
 
 class SubmissionVersionResponse(BaseModel):
@@ -97,6 +117,7 @@ class SubmissionVersionResponse(BaseModel):
     id: int
     version_number: int
     summary: str
+    practice_snapshot: SubmittedPractice | None = None
     repository_url: str | None
     repository_ref: str | None
     source_project_title: str | None

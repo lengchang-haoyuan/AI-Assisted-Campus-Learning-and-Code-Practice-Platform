@@ -15,6 +15,13 @@ class SubmissionStatus(StrEnum):
     ACCEPTED = "accepted"
 
 
+class ReviewIssue(StrEnum):
+    LOGIC = "logic"
+    CLEANING = "cleaning"
+    VISUALIZATION = "visualization"
+    OTHER = "other"
+
+
 class FeedbackDecision(StrEnum):
     ACCEPT = "accept"
     RETURN = "return"
@@ -54,6 +61,7 @@ class SubmissionVersion(IdMixin, Base):
     request_key: Mapped[str] = mapped_column(String(64), nullable=False)
     request_payload: Mapped[dict[str, str | int | None]] = mapped_column(JSON, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    practice_snapshot: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     repository_url: Mapped[str | None] = mapped_column(String(1024))
     repository_ref: Mapped[str | None] = mapped_column(String(100))
     source_project_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), ForeignKey("projects.id", ondelete="SET NULL"))
@@ -62,6 +70,18 @@ class SubmissionVersion(IdMixin, Base):
     submitted_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+
+
+class ClassReviewBatch(IdMixin, Base):
+    __tablename__ = "class_review_batches"
+    __table_args__ = (
+        Index("ix_review_batch_cutoff", "class_id", "source_cutoff", "id"),
+        MYSQL_TABLE_OPTIONS,
+    )
+    class_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), ForeignKey("teaching_classes.id"))
+    job_id: Mapped[str] = mapped_column(String(64), unique=True)
+    source_cutoff: Mapped[datetime] = mapped_column(UTCDateTime())
+    metrics: Mapped[list[dict]] = mapped_column(JSON)
 
 
 class Feedback(IdMixin, Base):
@@ -80,6 +100,7 @@ class Feedback(IdMixin, Base):
     teacher_membership_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     decision: Mapped[FeedbackDecision] = mapped_column(enum_type(FeedbackDecision, name="feedback_decision", length=16), nullable=False)
     comment: Mapped[str] = mapped_column(Text, nullable=False)
+    issues: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     learning_record_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), ForeignKey("learning_records.id", ondelete="SET NULL"), unique=True)
 

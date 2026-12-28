@@ -1,4 +1,4 @@
-import type { JsonObject } from '@/types/json'
+import type { JsonObject, JsonValue } from '@/types/json'
 
 export type PracticeStatus = 'ready' | 'running' | 'waiting_submission' | 'waiting_revision' | 'waiting_confirmation' | 'failed' | 'cancelled' | 'completed'
 export type PracticeAction = 'start' | 'hint' | 'explain' | 'review' | 'continue' | 'cancel' | 'resume' | 'confirm'
@@ -59,7 +59,9 @@ export interface PracticeTemplate {
   output_fields: string[]
   output_contract: Record<string, string>
   criteria: { criterion_id: string; name: string; issue_types: string[] }[]
-  public_output_vectors: { test_id: string; input_csv: string; expected: JsonObject }[]
+  hint?: string
+  source?: string
+  public_output_vectors: { test_id: string; input_csv?: string; args?: JsonValue[]; call?: string; expected_repr?: string; expected: JsonValue; tuple_result?: boolean; tuple_rows?: boolean }[]
   steps: { step_key: 'understand' | 'implement'; title: string; goal: string }[]
 }
 export interface PracticeSession {

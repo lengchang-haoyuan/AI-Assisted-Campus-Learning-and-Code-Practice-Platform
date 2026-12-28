@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ConflictError
 from app.models.campus import CampusMembership, CampusRole, MembershipStatus
 from app.models.project import Project
-from app.models.submission import Notification
+from app.models.submission import ClassReviewBatch, Feedback, Notification, Submission
 from app.models.teaching import (
     ClassMemberRole,
     ClassMembership,
@@ -127,6 +127,7 @@ class TeachingRepository:
         condition = (
             ClassMembership.campus_membership_id == actor_membership.id,
             ClassMembership.status == active_member,
+            ClassMembership.member_role == ClassMemberRole(actor_membership.role.value),
         )
         total = int(
             self._session.scalar(
@@ -225,6 +226,32 @@ class TeachingRepository:
             )
         )
 
+    def review_batch(self, class_id: int, job_id: str | None = None) -> ClassReviewBatch | None:
+        query = select(ClassReviewBatch).where(ClassReviewBatch.class_id == class_id)
+        if job_id is not None:
+            query = query.where(ClassReviewBatch.job_id == job_id)
+        return self._session.scalar(query.order_by(
+            ClassReviewBatch.source_cutoff.desc(), ClassReviewBatch.id.desc()
+        ).limit(1))
+
+    def review_titles(self, class_id: int, ids: set[int]) -> dict[int, str]:
+        return dict(self._session.execute(
+            select(TeachingAssignment.id, TeachingAssignment.title)
+            .where(TeachingAssignment.class_id == class_id, TeachingAssignment.id.in_(ids))
+        ).all())
+
+    def review_examples(self, class_id: int, feedback_ids: list[int]):
+        return self._session.execute(
+            select(Feedback.submission_id, Submission.assignment_title, Feedback.version_number,
+                   User.username.label("student_username"), Feedback.comment, Feedback.created_at)
+            .join_from(Feedback, Submission, Submission.id == Feedback.submission_id)
+            .join(ClassMembership, ClassMembership.id == Submission.student_membership_id)
+            .join(CampusMembership, CampusMembership.id == ClassMembership.campus_membership_id)
+            .join(User, User.id == CampusMembership.user_id)
+            .where(Feedback.class_id == class_id, Feedback.id.in_(feedback_ids))
+            .order_by(Feedback.id.desc())
+        ).mappings().all()
+
     def active_student_users(self, class_id: int) -> list[User]:
         values = list(
             self._session.scalars(
@@ -239,6 +266,7 @@ class TeachingRepository:
                     ClassMembership.member_role == ClassMemberRole.STUDENT,
                     ClassMembership.status == ClassMembershipStatus.ACTIVE,
                     CampusMembership.status == MembershipStatus.ACTIVE,
+                    CampusMembership.role == CampusRole.STUDENT,
                     User.is_active.is_(True),
                 )
                 .order_by(User.id.asc())

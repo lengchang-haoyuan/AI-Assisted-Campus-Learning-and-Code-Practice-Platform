@@ -127,6 +127,7 @@ class ProjectOwnerResponse(BaseModel):
 
 
 class ProjectResponse(ProjectFields):
+    practice_template_id: str | None = None
     model_config = ConfigDict(frozen=True)
 
     id: int

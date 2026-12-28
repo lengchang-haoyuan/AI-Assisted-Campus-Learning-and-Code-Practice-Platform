@@ -99,7 +99,7 @@ class BaseAgent(ABC):
             completion=completion,
         )
 
-    def _model_output_json_schema(self) -> dict:
+    def _model_output_json_schema(self, input_data: AgentSchema) -> dict:
         return self.model_output_schema.model_json_schema()
 
     def _build_completion_request(
@@ -111,7 +111,7 @@ class BaseAgent(ABC):
             messages=self._build_messages(context, input_data, context_fields=context_fields),
             model=self._model, temperature=self._temperature, max_tokens=self._max_tokens,
             response_format=self.response_format, reasoning_enabled=False,
-            response_schema=self._model_output_json_schema() if use_schema else None,
+            response_schema=self._model_output_json_schema(input_data) if use_schema else None,
             response_schema_name=self.response_schema_name if use_schema else None,
         )
 
@@ -146,7 +146,7 @@ class BaseAgent(ABC):
             raise AgentInputValidationError("Agent Context 与输入合计超过安全上限")
 
         output_schema = json.dumps(
-            self._model_output_json_schema(),
+            self._model_output_json_schema(input_data),
             ensure_ascii=False,
             separators=(",", ":"),
         )

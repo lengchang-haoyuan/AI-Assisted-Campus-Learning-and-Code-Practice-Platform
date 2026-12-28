@@ -14,6 +14,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const searchLabel = computed(() => route.name === 'projects' ? '筛选本页项目或技术栈' : '筛选项目库第 1 页')
+const isTeacher = ref(false)
 const isCampusAdmin = ref(false)
 const hasCampusMembership = ref(false)
 const searchOpen = ref(false)
@@ -56,6 +57,7 @@ onMounted(async () => {
   try {
     const membership = (await getCampusMe()).membership
     hasCampusMembership.value = membership?.status === 'active'
+    isTeacher.value = membership?.role === 'teacher' && membership.status === 'active'
     isCampusAdmin.value = membership?.role === 'administrator' && membership.status === 'active'
   } catch {
     hasCampusMembership.value = false
@@ -115,6 +117,10 @@ function logout(): void {
     </header>
 
     <main class="app-main">
+      <nav v-if="isTeacher && route.name === 'home'" class="teacher-links" aria-label="教师常用操作">
+        <RouterLink class="primary-command" to="/campus/classes">我的任教班 · 创建教学班</RouterLink>
+        <RouterLink class="text-command" to="/campus/submissions">待评阅作业 →</RouterLink>
+      </nav>
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition name="route-motion" mode="out-in">
           <!-- 查询参数与同类详情页参数变化不重建页面，保留既有表单和请求生命周期。 -->
@@ -148,3 +154,7 @@ function logout(): void {
     </dialog>
   </div>
 </template>
+
+<style scoped>
+.teacher-links { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; width: min(1440px, calc(100% - 32px)); margin: auto; padding-top: 20px; }
+</style>

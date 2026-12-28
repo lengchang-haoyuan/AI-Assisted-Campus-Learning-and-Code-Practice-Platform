@@ -5,6 +5,8 @@ from fastapi import APIRouter, Path, Query, status
 from app.api.deps import CurrentUser, TeachingServiceDependency
 from app.schemas.teaching import (
     AssignmentTransitionRequest,
+    ReviewExample,
+    ReviewSummary,
     ClassMemberCreateRequest,
     ClassMemberPageResponse,
     ClassMemberResponse,
@@ -21,6 +23,20 @@ from app.schemas.teaching import (
 
 router = APIRouter(prefix="/campus", tags=["campus-teaching"])
 ResourceId = Annotated[int, Path(ge=1)]
+
+
+@router.get("/classes/{class_id}/review-metrics", response_model=ReviewSummary | None,
+            summary="查询本班最新退回统计")
+def review_summary(class_id: ResourceId, current_user: CurrentUser, service: TeachingServiceDependency):
+    return service.review_summary(current_user, class_id)
+
+
+@router.get("/classes/{class_id}/review-metrics/{job_id}/{metric}", response_model=list[ReviewExample],
+            summary="查看指定批次问题对应的版本反馈")
+def review_examples(class_id: ResourceId, job_id: str, metric: Annotated[int, Path(ge=0)],
+                    current_user: CurrentUser, service: TeachingServiceDependency,
+                    page: int = Query(default=1, ge=1)):
+    return service.review_examples(current_user, class_id, job_id, metric, page)
 
 
 @router.get(
@@ -140,7 +156,7 @@ def add_member(
 @router.patch(
     "/classes/{class_id}/members/{member_id}",
     response_model=ClassMemberResponse,
-    summary="退出或移除教学班成员",
+    summary="退出、移除或由管理员调整班内角色",
 )
 def update_member(
     class_id: ResourceId,

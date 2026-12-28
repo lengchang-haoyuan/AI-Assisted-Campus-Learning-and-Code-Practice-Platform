@@ -11,11 +11,13 @@ import '@/styles/practice-workbench.css'
 
 const route = useRoute(), router = useRouter(), auth = useAuthStore()
 const w = usePracticeWorkbench()
+const assignmentId = computed(() => Number(route.query.assignment) || null)
 const { project, context, templates, session, history, page, loading, localBusy, modelBusy, error, notice, selectedAttemptId, selectedAttempt, selectedCurrent } = w
 const code = ref(''), output = ref(''), selfStatement = ref('unset'), editing = ref(false), reviewed = ref(false)
 const formError = ref<string | null>(null), copyNotice = ref<string | null>(null)
 const declarationReset = ref(false)
-const dirty = computed(() => editing.value && (code.value.trim().length > 0 || output.value.trim().length > 0))
+const originalCode = computed(() => session.value?.current_attempt?.code ?? session.value?.template.starter_code ?? '')
+const dirty = computed(() => editing.value && (code.value !== originalCode.value || Boolean(output.value.trim()) || selfStatement.value !== 'unset'))
 const actions = computed(() => session.value ? availableActions(session.value) : [])
 const busy = computed(() => localBusy.value || modelBusy.value || loading.value)
 const oldContext = computed(() => session.value && context.value && session.value.context_version !== context.value.version)
@@ -32,11 +34,12 @@ const fakeAdvice = computed(() => Boolean(session.value?.model_request?.provider
 const selectedIndex = ref(0)
 const selectedTemplate = computed(() => templates.value[selectedIndex.value])
 watch(templates, () => {
-  selectedIndex.value = 0
+  selectedIndex.value = Math.max(0, templates.value.findIndex(t => t.template_id === project.value?.practice_template_id))
 })
 watch(() => session.value?.id, () => {
   const index = templates.value.findIndex(t => t.template_id === session.value?.template_id && t.template_version === session.value.template_version)
   if (index >= 0) selectedIndex.value = index
+  if (session.value && route.query.edit === '1' && canSubmit(session.value)) edit()
 })
 const canCreate = computed(() => selectedTemplate.value && context.value && !context.value.is_stale && !busy.value && !editing.value)
 function time(value: string): string { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
@@ -69,10 +72,10 @@ onBeforeRouteUpdate((to, from) => (to.params.id === from.params.id && to.query.s
 async function create(): Promise<void> {
   if (!canCreate.value) return
   const value = await w.create(selectedTemplate.value)
-  if (value) await router.replace({ query: { session: value.id } })
+  if (value) await router.replace({ query: { ...route.query, session: value.id, edit: '1' } })
 }
 function edit(): void {
-  code.value = session.value?.current_attempt?.code ?? session.value?.template.starter_code ?? ''
+  code.value = originalCode.value
   output.value = ''
   selfStatement.value = 'unset'
   declarationReset.value = false
@@ -101,18 +104,20 @@ async function copy(): Promise<void> {
 
 <template>
   <section class="page-shell practice-page">
-    <RouterLink class="back-link" :to="`/projects/${route.params.id}/ai`">返回项目准备</RouterLink>
+    <RouterLink v-if="assignmentId" class="back-link" :to="`/campus/assignments/${assignmentId}`">← 返回班级作业</RouterLink>
+    <RouterLink v-else class="back-link" :to="`/projects/${route.params.id}/ai`">练习资料</RouterLink>
+    <RouterLink v-if="project?.practice_template_id" class="back-link" to="/projects">返回项目库</RouterLink>
     <header class="page-header"><div><h1>{{ project?.name ?? '项目' }} · 实践工作台</h1><p>在浏览器中编写、运行和调试 Python，确认后保存提交并审阅。</p></div></header>
     <div v-if="loading && !project" class="practice-loading" role="status">正在载入本人实践记录…</div>
     <p v-if="error" class="inline-alert is-error" role="alert">{{ error }}<button type="button" class="text-command" @click="w.load(Number(route.params.id), typeof route.query.session === 'string' ? route.query.session : undefined)">重新载入</button></p>
     <p v-if="notice" class="practice-notice" role="status">{{ notice }}</p>
     <template v-if="project">
       <section class="practice-session-bar" aria-label="实践会话选择">
-        <label class="field"><span>实践历史</span><select :value="session?.id ?? ''" :disabled="busy" @change="router.push({ query: { session: ($event.target as HTMLSelectElement).value } })"><option v-if="!history.length && !session" value="">暂无会话</option><option v-if="session && !history.some(item => item.id === session?.id)" :value="session.id">当前打开的会话（不在本页）</option><option v-for="item in history" :key="item.id" :value="item.id">{{ item.template.title }} v{{ item.template_version }} · {{ time(item.created_at) }} · {{ PRACTICE_STATUS[item.status] }} · 资料 v{{ item.context_version }}</option></select></label>
+        <label class="field"><span>实践历史</span><select :value="session?.id ?? ''" :disabled="busy" @change="router.push({ query: { assignment: route.query.assignment, session: ($event.target as HTMLSelectElement).value } })"><option v-if="!history.length && !session" value="">暂无会话</option><option v-if="session && !history.some(item => item.id === session?.id)" :value="session.id">当前打开的会话（不在本页）</option><option v-for="item in history" :key="item.id" :value="item.id">{{ item.template.title }} v{{ item.template_version }} · {{ time(item.created_at) }} · {{ PRACTICE_STATUS[item.status] }} · 资料 v{{ item.context_version }}</option></select></label>
         <div class="practice-actions"><button class="secondary-command" :disabled="busy || page === 1" @click="w.historyPage(page - 1)">上一页</button><button class="secondary-command" :disabled="busy || history.length < 20" @click="w.historyPage(page + 1)">下一页</button></div>
       </section>
-      <section class="practice-session-bar" aria-label="新建实践">
-        <label class="field"><span>选择新实践题目</span>
+      <section v-if="!project.practice_template_id || !session || session.status === 'completed' || session.status === 'cancelled'" class="practice-session-bar" aria-label="新建实践">
+        <label v-if="!project.practice_template_id" class="field"><span>选择新实践题目</span>
           <select v-model="selectedIndex" :disabled="busy || editing">
             <option v-for="(task, index) in templates" :key="task.template_id + task.template_version" :value="index">
               {{ task.title }} · v{{ task.template_version }}
@@ -143,18 +148,20 @@ async function copy(): Promise<void> {
                 <dt>{{ name }}</dt><dd>{{ description }}</dd>
               </div>
             </dl>
-            <details>
+            <details v-if="session.template.hint"><summary>查看提示</summary><p>{{ session.template.hint }}</p></details>
+            <details :open="!!session.template.public_output_vectors[0]?.args">
               <summary>公开自测参考 {{ session.template.public_output_vectors.map(v => v.test_id).join(' / ') }}</summary>
               <p>编写代码后选择「测试公开样例」，即可对照实际返回值。</p>
               <section v-for="vector in session.template.public_output_vectors" :key="vector.test_id">
                 <h3>{{ vector.test_id }}</h3>
-                <pre tabindex="0">{{ vector.input_csv }}</pre>
-                <pre tabindex="0">{{ JSON.stringify(vector.expected, null, 2) }}</pre>
+                <pre v-if="vector.args" tabindex="0">{{ vector.call }}</pre>
+                <pre v-else tabindex="0">{{ vector.input_csv }}</pre>
+                <pre tabindex="0">{{ vector.expected_repr ?? JSON.stringify(vector.expected, null, 2) }}</pre>
               </section>
             </details>
           </section>
           <div class="practice-main">
-            <section class="practice-paper practice-next" aria-labelledby="practice-next-title">
+            <section v-if="!editing" class="practice-paper practice-next" aria-labelledby="practice-next-title">
               <h2 id="practice-next-title">下一动作</h2>
               <template v-if="session.status === 'completed'"><p>本人已审阅，本次实践已结束。此状态不代表代码测试通过；可以查看和复制历史提交。</p></template>
               <template v-else-if="session.status === 'cancelled'"><p>当前会话已取消。恢复会回到安全等待点，不自动重发 AI。</p></template>
@@ -185,10 +192,16 @@ async function copy(): Promise<void> {
               </details>
               <p v-if="formError" role="alert">{{ formError }}</p>
               <div class="practice-actions">
-                <button class="primary-command" type="submit" :disabled="busy || !code.trim() || code.length > 12000">{{ localBusy ? '正在保存…' : '保存为新的提交' }}</button>
+                <button class="primary-command" type="submit" :disabled="busy || !code.trim() || code.length > 12000">{{ localBusy ? '正在保存…' : assignmentId ? '保存代码，准备交作业' : '保存为新的提交' }}</button>
                 <button class="secondary-command" type="button" :disabled="busy" @click="resetEditor">放弃本页草稿</button>
               </div>
             </form>
+            <section v-if="assignmentId && selectedAttempt && !editing" class="practice-paper">
+              <h2>交给任课教师</h2>
+              <p>已选中练习提交 {{ selectedAttempt.attempt_no }}。返回作业预览并确认后，教师才能看到这版代码。</p>
+              <RouterLink class="primary-command" :to="{ name: 'campus-assignment-detail', params: { assignmentId },
+                query: { session: session.id, attempt: selectedAttempt.id } }">用这版代码交作业 →</RouterLink>
+            </section>
             <section v-if="session.attempts.length" class="practice-paper" aria-labelledby="practice-history-title">
               <h2 id="practice-history-title">我的提交过程</h2>
               <p>选择一次提交，回顾对应代码与静态评审，再查看后续版本的修改。</p>
@@ -202,7 +215,7 @@ async function copy(): Promise<void> {
             </section>
             <section v-if="session.attempts.length" class="practice-paper" aria-label="提交历史与代码"><div class="practice-section-heading"><label class="field"><span>查看提交版本</span><select v-model="selectedAttemptId" :disabled="localBusy"><option v-for="item in session.attempts" :key="item.id" :value="item.id">提交 {{ item.attempt_no }}{{ item.is_current ? ' · 当前' : ' · 历史只读' }}</option></select></label><button class="secondary-command" @click="copy">复制所选提交的代码</button></div><p v-if="copyNotice" role="status">{{ copyNotice }}</p><p v-if="!selectedCurrent" class="practice-notice">当前查看提交 {{ selectedAttempt?.attempt_no }}，最新为提交 {{ session.current_attempt?.attempt_no }}。下方材料仅对应所选旧代码，不代表对最新代码的判断。请求新帮助前请选回当前版本。</p><pre v-if="selectedAttempt" tabindex="0" aria-label="所选提交代码">{{ selectedAttempt.code }}</pre><PracticeFeedbackPanel v-if="selectedAttempt" :key="selectedAttempt.id" :attempt="selectedAttempt" :template="session.template" :fake="fakeAdvice" /></section>
             <section v-if="actions.includes('confirm') && !editing && (session.current_step_key === 'understand' || selectedCurrent)" class="practice-paper practice-confirm"><h2>{{ session.current_step_key === 'understand' ? '确认阅读任务' : '本人审阅结束' }}</h2><label class="practice-checkbox"><input v-model="reviewed" type="checkbox" /><span>{{ session.current_step_key === 'understand' ? '我已阅读本次任务说明，准备自行实现' : '我已审阅当前提交和本页材料；如有 AI 建议，我已阅读并自行决定是否采纳' }}</span></label><button class="primary-command" :disabled="busy || !reviewed" @click="act('confirm')">{{ session.current_step_key === 'understand' ? '已阅读，开始实现' : '已审阅，结束本次实践' }}</button></section>
-            <section class="practice-paper practice-help"><h2>按需 AI 帮助</h2><p>没有思路时请求提示，想理解代码时选择讲解，需要检查遗漏时请求静态评审；不必依次使用。</p><p v-if="session.current_attempt">新帮助针对当前提交 {{ session.current_attempt.attempt_no }}；修改代码后请先保存新版本。</p><p v-else>当前帮助针对题目与步骤，尚未绑定代码提交。</p><div class="practice-actions"><button v-if="actions.includes('start')" class="secondary-command" :disabled="busy" @click="act('start')">请求本步 AI 说明</button><button v-if="actions.includes('review')" class="secondary-command" :disabled="busy || !selectedCurrent || editing" @click="act('review')">获取当前提交的 AI 建议</button><button v-if="actions.includes('hint')" class="secondary-command" :disabled="busy || editing || Boolean(session.current_attempt && !selectedCurrent)" @click="act('hint')">请求本步提示</button><button v-if="actions.includes('explain')" class="secondary-command" :disabled="busy || editing || Boolean(session.current_attempt && !selectedCurrent)" @click="act('explain')">讲解当前代码或步骤</button><button v-if="actions.includes('continue')" class="secondary-command" :disabled="busy" @click="act('continue')">明确重试原 AI 请求</button></div><p v-if="modelBusy" role="status">请求已发送，正在等待。刷新仅查询；取消和恢复不会自动重发。</p><span v-if="session.model_request?.provider === 'fake'" class="practice-source">Fake 工程演示，不代表真实建议质量</span><template v-if="helpResult"><p class="muted-copy">最近一次帮助 · {{ session.current_step_key === 'implement' && session.current_attempt ? `提交 ${session.current_attempt.attempt_no}` : '题目与步骤（未绑定代码）' }} · 请求 #{{ session.model_request?.id }}</p>
+            <section class="practice-paper practice-help"><h2>按需 AI 帮助</h2><p>没有思路时请求提示，想理解代码时选择讲解，需要检查遗漏时请求静态评审；不必依次使用。</p><p v-if="session.current_attempt">新帮助针对当前提交 {{ session.current_attempt.attempt_no }}；修改代码后请先保存新版本。</p><p v-else>当前帮助针对题目与步骤，尚未绑定代码提交。</p><div class="practice-actions"><button v-if="actions.includes('start')" class="secondary-command" :disabled="busy" @click="act('start')">请求本步 AI 说明</button><button v-if="actions.includes('review')" class="secondary-command" :disabled="busy || !selectedCurrent || editing" @click="act('review')">获取当前提交的 AI 建议</button><button v-if="actions.includes('hint')" class="secondary-command" :disabled="busy || Boolean(session.current_attempt && (!selectedCurrent || editing))" @click="act('hint')">请求本步提示</button><button v-if="actions.includes('explain')" class="secondary-command" :disabled="busy || editing || Boolean(session.current_attempt && !selectedCurrent)" @click="act('explain')">讲解当前代码或步骤</button><button v-if="actions.includes('continue')" class="secondary-command" :disabled="busy" @click="act('continue')">明确重试原 AI 请求</button></div><p v-if="modelBusy" role="status">请求已发送，正在等待。刷新仅查询；取消和恢复不会自动重发。</p><span v-if="session.model_request?.provider === 'fake'" class="practice-source">Fake 工程演示，不代表真实建议质量</span><template v-if="helpResult"><p class="muted-copy">最近一次帮助 · {{ session.current_step_key === 'implement' && session.current_attempt ? `提交 ${session.current_attempt.attempt_no}` : '题目与步骤（未绑定代码）' }} · 请求 #{{ session.model_request?.id }}</p>
               <p>{{ helpResult.summary }}</p>
               <template v-if="helpResult.guidance.length">
                 <h3>逐步讲解</h3>

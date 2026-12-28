@@ -4,6 +4,8 @@ import type {
   ClassMemberRole,
   ClassMembershipStatus,
   PageResponse,
+  ReviewExample,
+  ReviewSummary,
   TeachingAssignmentCreateInput,
   TeachingAssignmentResponse,
   TeachingAssignmentUpdateInput,
@@ -11,6 +13,16 @@ import type {
   TeachingClassResponse,
   TeachingClassUpdateInput,
 } from '@/types/teaching'
+
+export async function getReviewSummary(classId: number): Promise<ReviewSummary | null> {
+  return (await apiClient.get<ReviewSummary | null>(`/campus/classes/${classId}/review-metrics`)).data
+}
+
+export async function getReviewExamples(classId: number, job: string, metric: number, page: number): Promise<ReviewExample[]> {
+  return (await apiClient.get<ReviewExample[]>(
+    `/campus/classes/${classId}/review-metrics/${job}/${metric}`, { params: { page } },
+  )).data
+}
 
 export async function listTeachingClasses(page = 1): Promise<PageResponse<TeachingClassResponse>> {
   return (await apiClient.get<PageResponse<TeachingClassResponse>>('/campus/classes', {
@@ -51,11 +63,11 @@ export async function updateClassMember(
   classId: number,
   memberId: number,
   expectedRevision: number,
-  status: ClassMembershipStatus,
+  change: ClassMembershipStatus | ClassMemberRole,
 ): Promise<ClassMemberResponse> {
   return (await apiClient.patch<ClassMemberResponse>(`/campus/classes/${classId}/members/${memberId}`, {
     expected_revision: expectedRevision,
-    status,
+    ...(change === 'teacher' || change === 'student' ? { member_role: change } : { status: change }),
   })).data
 }
 

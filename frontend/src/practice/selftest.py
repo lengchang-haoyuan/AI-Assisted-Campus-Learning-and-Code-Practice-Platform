@@ -27,11 +27,23 @@ def run_case(program, case, function_name):
         exec(program, scope)
         function = scope.get(function_name)
         if not callable(function):
-            raise ValueError(f"请定义 {function_name}(csv_text) 函数，或选择「运行脚本」。")
-        actual = function(case["input_csv"])
+            raise ValueError(f"请定义 {function_name} 函数，或选择「运行脚本」。")
+        if "args" in case:
+            args = case["args"]
+            if case.get("tuple_rows"):
+                args = [list(map(tuple, args[0]))]
+            actual = function(*args)
+        else:
+            actual = function(case["input_csv"])
         text = json.dumps(actual, ensure_ascii=False, indent=2, allow_nan=False)
         if len(text) > 8000:
-            raise ValueError("返回值过长，请只返回题目要求的五个统计字段。")
+            raise ValueError("返回值过长，请只返回题目要求的结果。")
+        if "args" in case:
+            expected = case["expected"]
+            expected_type = tuple if case.get("tuple_result") else type(expected)
+            # 避免 Python 将 True 和 1 视为相同，也检查嵌套列表的元素类型。
+            matched = type(actual) is expected_type and json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+            return {"actual": repr(actual), "matched": matched}
         valid = isinstance(actual, dict) and all(type(v) is int for v in actual.values())
         if not valid:
             return {"actual": text, "error": "请返回由整数组成的字典。"}
@@ -39,7 +51,7 @@ def run_case(program, case, function_name):
             return {"actual": text}
         return {"actual": text, "matched": actual == case["expected"]}
     except EOFError as exc:
-        return {"error": show_error(exc) + '请使用参数 csv_text 读取样例，把 input() 放在 if __name__ == "__main__": 中。'}
+        return {"error": show_error(exc) + '请使用函数参数读取样例，把 input() 放在 if __name__ == "__main__": 中。'}
     except BaseException as exc:
         return {"error": show_error(exc)}
 

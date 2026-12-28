@@ -21,7 +21,7 @@ setUnauthorizedHandler(() => {
     // 完整导航销毁所有 Store 和旧会话请求，避免切换账号后显示旧数据。
     window.location.replace(router.resolve({
       name: 'login',
-      query: { redirect: router.currentRoute.value.fullPath },
+      query: { redirect: router.currentRoute.value.fullPath, notice: '登录已失效，请重新登录以刷新校园身份。' },
     }).href)
   }
 })

@@ -92,6 +92,11 @@ class MemoryPracticeRepository:
         project = self.state.projects.get(project_id)
         return project if project and project.owner_id == owner_id else None
 
+    def latest_for_task(self, owner_id, project_id, template_id):
+        return next((item for item in reversed(self.state.sessions.values())
+                     if item.owner_user_id == owner_id and item.project_id == project_id
+                     and item.template_id == template_id and item.status not in ("completed", "cancelled")), None)
+
     def get_session(self, session_id, owner_id, lock=False):
         if lock:
             self.lock_history.append(("session", session_id))
