@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PracticeLaunch from '@/components/PracticeLaunch.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
@@ -186,6 +187,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="community-detail-actions">
+          <PracticeLaunch v-if="project.practice_template_id" :project-id="project.id" community />
           <button
             class="secondary-command"
             type="button"

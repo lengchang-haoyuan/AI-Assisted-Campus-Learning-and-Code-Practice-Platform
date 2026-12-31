@@ -27,6 +27,7 @@ async function main() {
     const request = route.request(); const url = new URL(request.url()); const apiPath = url.pathname; const method = request.method()
     const respond = (data, status = 200) => route.fulfill({ status, json: data })
     if (apiPath.endsWith('/users/me')) return respond(user)
+    if (apiPath.endsWith('/practice-templates/ongoing') && method === 'GET') return respond([])
     if (apiPath.endsWith('/campus/me')) return respond({ membership: { id: 1, role: 'administrator', status: 'active', revision: 1, verified_at: now } })
     if (apiPath.endsWith('/community/projects') && method === 'GET') return respond({ items: [publicProject], total: 1, page: 1, page_size: 12, total_pages: 1 })
     if (apiPath.endsWith('/community/tags')) return respond([{ id: 1, name: 'Python', slug: 'python', project_count: 1 }])

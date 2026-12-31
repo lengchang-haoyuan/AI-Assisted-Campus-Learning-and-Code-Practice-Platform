@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PracticeLaunch from '@/components/PracticeLaunch.vue'
 import { computed } from 'vue'
 
 import { getProjectCover } from '@/assets/projectCovers'
@@ -9,6 +10,7 @@ import type { CommunityProjectResponse } from '@/types/community'
 const props = defineProps<{
   project: CommunityProjectResponse
   actionDisabled?: boolean
+  ongoing?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -66,7 +68,8 @@ const stack = computed(() =>
       <div class="tag-row" aria-label="技术栈"><span v-for="technology in stack" :key="technology" class="tech-tag">{{ technology }}</span></div>
     </details>
     <div class="community-card__actions">
-      <RouterLink class="primary-command compact-command" :to="`/community/projects/${project.id}`">
+      <PracticeLaunch v-if="project.practice_template_id" :project-id="project.id" :ongoing="ongoing" community />
+      <RouterLink v-else class="primary-command compact-command" :to="`/community/projects/${project.id}`">
         查看项目
       </RouterLink>
       <button

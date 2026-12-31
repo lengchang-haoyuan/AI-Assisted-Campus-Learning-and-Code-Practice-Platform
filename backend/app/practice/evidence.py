@@ -30,12 +30,12 @@ def compare_declared_outputs(declared: dict[str, Any], template_id: str = "pytho
 
 def initial_evidence(*, template_id: str = "python-learning-csv", attempt_id: str, attempt_no: int, template_version: str,
                      context_version: int, submitted_revision: int,
-                     self_statement: bool | None, declared_output: dict) -> dict:
+                     self_statement: bool | None, declared_output: dict, language: str = "python") -> dict:
     return {
         "schema_version": FEEDBACK_SCHEMA_VERSION,
         "binding": {"attempt_id": attempt_id, "attempt_no": attempt_no,
                     "template_version": template_version, "context_version": context_version,
-                    "submitted_revision": submitted_revision},
+                    "submitted_revision": submitted_revision, "language": language},
         "self_statement": {"source": "student_declaration", "value": self_statement},
         "submitted_output_match": compare_declared_outputs(declared_output, template_id, template_version),
         "ai_static_review": None,

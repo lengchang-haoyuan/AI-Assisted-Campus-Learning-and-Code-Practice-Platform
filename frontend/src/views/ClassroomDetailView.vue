@@ -107,9 +107,12 @@ function selectExercise(): void {
   const task = exercises.value.find(item => item.template_id === assignmentForm.practice_template_id)
   assignmentForm.source_project_id = null
   assignmentForm.title = task?.title ?? ''
-  assignmentForm.instructions = task ? `${task.task}\n实现函数 ${task.function_signature}` : ''
-  assignmentForm.learning_objectives = task ? '根据输入约束编写 Python 函数，验证常规与边界情况。' : ''
-  assignmentForm.acceptance_criteria = task ? `实现 ${task.function_signature}\n完成样例自测，提交代码和说明。` : ''
+  const signature = task?.languages
+    ? `${task.function_signature}（Python）或 ${task.languages.java.signature}（Java）`
+    : task?.function_signature
+  assignmentForm.instructions = task ? `${task.task}\n实现函数 ${signature}` : ''
+  assignmentForm.learning_objectives = task ? '根据输入约束编写函数，验证常规与边界情况。' : ''
+  assignmentForm.acceptance_criteria = task ? `实现 ${signature}\n完成样例自测，提交代码和说明。` : ''
 }
 
 const canLeave = computed(() => teachingClass.value?.viewer_role === 'student' && teachingClass.value.status === 'active')

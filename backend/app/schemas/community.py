@@ -159,6 +159,8 @@ class PublishProjectRequest(BaseModel):
 
 class PublicationRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    public_description: str | None = Field(default=None, min_length=1, max_length=5000)
+    _normalize_description = field_validator("public_description", mode="before")(normalize_text)
     request_key: str = Field(min_length=8, max_length=64)
     expected_project_updated_at: datetime
     kind: PublicationKind = PublicationKind.WORK

@@ -7,6 +7,7 @@ from pydantic import AfterValidator
 
 EXERCISES = json.loads(Path(__file__).with_name("exercises.json").read_text(encoding="utf-8"))
 BY_NAME = {row["name"]: row for row in EXERCISES}
+EXERCISE_IDS = {row["id"] for row in EXERCISES}
 
 
 def exercise_id(name: str, description: str | None) -> str | None:
@@ -26,6 +27,12 @@ FUNCTION_CHECKS = [
 ]
 
 
+def java_argument(value: object) -> str:
+    if isinstance(value, list):
+        return "new int[]{" + ", ".join(map(str, value)) + "}"
+    return json.dumps(value, ensure_ascii=False)
+
+
 def function_template(row: dict) -> dict:
     vectors = []
     for i, sample in enumerate(row["samples"], 1):
@@ -41,8 +48,12 @@ def function_template(row: dict) -> dict:
         expected = tuple(vector["expected"]) if vector.get("tuple_result") else vector["expected"]
         vector["call"] = row["signature"].split("(")[0] + "(" + ", ".join(map(repr, args)) + ")"
         vector["expected_repr"] = repr(expected)
+        if "java_signature" in row:
+            method = row["java_signature"].split("(")[0].split()[-1]
+            vector["java_call"] = f"Solution.{method}({', '.join(map(java_argument, args))})"
+            vector["visibility"] = "public"
         vectors.append(vector)
-    return {
+    task = {
         "template_id": row["id"], "template_version": "1.0", "title": row["name"],
         "function_signature": row["signature"], "task": row["task"],
         "output_fields": [], "output_contract": {"返回值": "使用 return 返回题目要求的结果。"},
@@ -53,6 +64,12 @@ def function_template(row: dict) -> dict:
         "steps": [{"step_key": "understand", "title": "读题", "goal": "核对输入和预期输出。"},
                   {"step_key": "implement", "title": "编写代码", "goal": "运行样例，修改并提交代码。"}],
     }
+    if "java_signature" in row:
+        task["knowledge"] = row["knowledge"]
+        task["test_set_version"] = row["test_set_version"]
+        task["output_contract"]["双语约定"] = row["contract"]
+        task["java_signature"] = row["java_signature"]
+    return task
 
 TEMPLATE_ID = "python-learning-csv"
 TEMPLATE_VERSION = "1.0"
@@ -200,6 +217,16 @@ def get_template(template_id: str = TEMPLATE_ID, template_version: str = TEMPLAT
 
 def public_template(template_id: str, template_version: str) -> dict:
     task = get_template(template_id, template_version)
-    body = "raise NotImplementedError('请在这里实现函数')" if template_id.startswith("py-") else "pass"
+    body = "raise NotImplementedError('请在这里实现函数')" if template_id in EXERCISE_IDS else "pass"
     task["starter_code"] = f"def {task['function_signature']}:\n    {body}\n"
+    if "java_signature" in task:
+        signature = task.pop("java_signature")
+        task["languages"] = {
+            "python": {"signature": task["function_signature"], "starter_code": task["starter_code"],
+                       "entrypoint": task["function_signature"].split("(")[0]},
+            "java": {"signature": signature,
+                     "starter_code": "public class Solution {\n    " + signature +
+                                     " {\n        throw new UnsupportedOperationException();\n    }\n}\n",
+                     "entrypoint": "Solution." + signature.split("(")[0].split()[-1]},
+        }
     return task

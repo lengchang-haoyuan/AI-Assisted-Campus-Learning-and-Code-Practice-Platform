@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { listPracticeTemplates } from '@/api/practice'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartPanel from '@/components/EChartPanel.vue'
 import { getApiErrorMessage } from '@/api/errors'
@@ -14,7 +15,12 @@ import type { OfflineBatchDetailV2, OfflineRecommendation, RecommendationApplica
 
 const props = defineProps<{ batch: OfflineBatchDetailV2 }>()
 const auth = useAuthStore()
-const taskNames: Record<string, string> = { 'python-group-csv': '分组时长统计', 'python-learning-csv': '学习记录清洗' }
+const taskNames = ref<Record<string, string>>({ 'python-group-csv': '分组时长统计', 'python-learning-csv': '学习记录清洗' })
+onMounted(async () => {
+  try {
+    for (const task of await listPracticeTemplates()) taskNames.value[task.template_id] ??= task.title
+  } catch { /* 离线批次仍可按原始题号查看。 */ }
+})
 const practice = computed(() => props.batch.topic_summary.practice)
 const selected = shallowRef<OfflineRecommendation | null>(null)
 const projects = shallowRef<ProjectResponse[]>([])
@@ -130,7 +136,7 @@ const comparison = { matched: '声明值一致', mismatched: '声明值不一致
     <details v-else class="offline-practice-sessions"><summary>逐会话核对提交与来源（{{ practice.session_count }}）</summary>
       <article v-for="session in practice.sessions" :key="session.session_id" class="offline-practice-session" :data-session-id="session.session_id">
         <div class="offline-insight__title"><h3>会话 {{ session.session_id.slice(0, 8) }} · {{ session.current_step_key === 'implement' ? '代码实践' : '理解任务' }}</h3><span>{{ PRACTICE_STATUS[session.status] }}</span></div>
-        <p>{{ session.template_id }} / {{ session.template_version }} · 截至快照共{{ session.attempt_count }}份提交 · 资料 v{{ session.context_version }} · 会话 v{{ session.revision }}</p>
+        <p>{{ taskNames[session.template_id] ?? session.template_id }} / {{ session.template_version }} · 截至快照共{{ session.attempt_count }}份提交 · 资料 v{{ session.context_version }} · 会话 v{{ session.revision }}</p>
         <dl><div><dt>自我声明</dt><dd>{{ declared(session.self_statement) }}</dd></div><div><dt>输出值核对</dt><dd>{{ comparison[session.output_comparison] }}，仅核对提交的声明值</dd></div><div><dt>AI 建议来源</dt><dd>{{ session.advice.length }} 条模型报告类别引用</dd></div><div><dt>本人审阅</dt><dd>{{ session.personal_reviewed ? '已审阅本次材料' : '尚未记录审阅' }}</dd></div><div><dt>教师确认</dt><dd>{{ session.teacher_confirmation === null ? '未知 / 未提供' : session.teacher_confirmation ? '已有正式来源' : '正式来源未确认' }}</dd></div></dl>
         <RouterLink :to="{ path: `/projects/${session.project_id}/practice`, query: { session: session.session_id } }">查看会话与提交历史</RouterLink>
       </article>

@@ -71,7 +71,7 @@ async function run() {
 <template>
   <section class="python-editor" aria-label="Python 在线编程">
     <div class="python-toolbar">
-      <h2>main.py</h2>
+      <h2>main.py · 本地自测</h2>
       <span class="muted-copy">{{ code.length }} / 12000</span>
     </div>
     <template v-if="editorUnavailable">

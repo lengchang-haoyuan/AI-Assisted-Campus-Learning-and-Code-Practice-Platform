@@ -1,5 +1,10 @@
 import type { JsonObject, JsonValue } from '@/types/json'
 
+export type PracticeLanguage = 'python' | 'java'
+export function languageLabel(language: PracticeLanguage | null): string {
+  return language === 'java' ? 'Java' : language === 'python' ? 'Python' : '语言未知'
+}
+
 export type PracticeStatus = 'ready' | 'running' | 'waiting_submission' | 'waiting_revision' | 'waiting_confirmation' | 'failed' | 'cancelled' | 'completed'
 export type PracticeAction = 'start' | 'hint' | 'explain' | 'review' | 'continue' | 'cancel' | 'resume' | 'confirm'
 export interface PracticeGuidance { summary: string; guidance: string[]; checks: string[] }
@@ -23,7 +28,7 @@ export interface PracticeReview {
 }
 export interface PracticeFeedback {
   schema_version: string
-  binding: { attempt_id: string; attempt_no: number; template_version: string; context_version: number; submitted_revision: number }
+  binding: { attempt_id: string; attempt_no: number; template_version: string; context_version: number; submitted_revision: number; language?: PracticeLanguage }
   self_statement: { source: string; value: boolean | null }
   submitted_output_match: { source: string; matched: boolean; checks: { test_id: string; matched: boolean }[]; code_executed: false }
   ai_static_review: { source: string; ai_request_id: number; operation_id: string; review: PracticeReview; code_executed: false } | null
@@ -33,6 +38,7 @@ export interface PracticeFeedback {
 }
 export interface PracticeAttempt {
   id: string
+  language: PracticeLanguage | null
   attempt_no: number
   step_key: 'implement'
   status: string
@@ -50,6 +56,9 @@ export interface PracticeAttempt {
   reviewed_at: string | null
 }
 export interface PracticeTemplate {
+  languages?: Record<PracticeLanguage, { signature: string; entrypoint: string; starter_code: string }>
+  knowledge?: Record<string, string>
+  test_set_version?: string
   template_id: string
   template_version: string
   title: string
@@ -61,7 +70,7 @@ export interface PracticeTemplate {
   criteria: { criterion_id: string; name: string; issue_types: string[] }[]
   hint?: string
   source?: string
-  public_output_vectors: { test_id: string; input_csv?: string; args?: JsonValue[]; call?: string; expected_repr?: string; expected: JsonValue; tuple_result?: boolean; tuple_rows?: boolean }[]
+  public_output_vectors: { test_id: string; visibility?: 'public'; knowledge_id?: string; input_csv?: string; args?: JsonValue[]; call?: string; java_call?: string; expected_repr?: string; expected: JsonValue; tuple_result?: boolean; tuple_rows?: boolean }[]
   steps: { step_key: 'understand' | 'implement'; title: string; goal: string }[]
 }
 export interface PracticeSession {
@@ -88,6 +97,7 @@ export interface PracticeSession {
   detached: boolean
 }
 export interface PracticeSubmission {
+  language?: PracticeLanguage
   expected_revision: number
   step_key: 'implement'
   request_key: string

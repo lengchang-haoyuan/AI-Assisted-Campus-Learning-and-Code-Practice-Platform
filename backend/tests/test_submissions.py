@@ -11,6 +11,7 @@ from app.api.deps import get_current_user, get_submission_service
 from app.main import create_app
 from app.models.campus import CampusMembership, CampusRole, MembershipStatus
 from app.models.learning import LearningRecord
+from app.models.practice import PracticeAttempt
 from app.models.project import Project
 from app.models.submission import Feedback, FeedbackDecision, Notification, ReviewIssue, Submission, SubmissionStatus, SubmissionVersion
 from app.models.teaching import ClassMemberRole, ClassMembership, ClassMembershipStatus, TeachingAssignment, TeachingAssignmentStatus, TeachingClass, TeachingClassStatus
@@ -294,8 +295,9 @@ class SubmissionServiceTests(unittest.TestCase):
         }
         with self.assertRaises(ConflictError):
             self.submit("missing_code")
-        self.repository.practice_code = lambda *args: (
-            "def trim_total(scores): pass" if args == (3, "mine", "py-trim-total", "1.0") else None
+        self.repository.practice_attempt = lambda *args: (
+            PracticeAttempt(code_text="def trim_total(scores): pass", attempt_no=1)
+            if args == (3, "mine", "py-trim-total", "1.0") else None
         )
         def send(attempt):
             return self.service.submit(
@@ -305,6 +307,7 @@ class SubmissionServiceTests(unittest.TestCase):
             )
         work, _ = send("mine")
         self.assertEqual(work["latest_version"]["practice_snapshot"]["code"], "def trim_total(scores): pass")
+        self.assertIsNone(work["latest_version"]["practice_snapshot"]["language"])
         self.assertTrue(send("mine")[1])
 
     def test_teacher_cannot_review_own_student_history(self) -> None:

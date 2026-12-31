@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PracticeLaunch from '@/components/PracticeLaunch.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { generateProjectDraft } from '@/api/projects'
+import { watch, computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,7 +24,9 @@ const authStore = useAuthStore()
 const projectStore = useProjectStore()
 const editMode = ref(route.query.edit === '1')
 const submitError = ref<string | null>(null)
-const publicationOpen = ref(false)
+const publicationOpen = ref(route.query.publish === '1')
+const publicDescription = ref('')
+const generating = ref(false)
 const publicationLoading = ref(false)
 const publicationSaving = ref(false)
 const publicationError = ref<string | null>(null)
@@ -32,8 +35,8 @@ const campusRole = ref<CampusRole | null>(null)
 const publicationTags = ref('')
 const publicationKind = ref<PublicationKind>('work')
 const attribution = ref('')
-const sourceLicense = ref('原创作品；如引用第三方内容，请在项目说明中列明来源与许可。')
-const aiStatement = ref('未使用 AI 辅助；如有使用，将如实说明用途和人工核验范围。')
+const sourceLicense = ref('')
+const aiStatement = ref('')
 const humanReview = ref('')
 const requestKey = ref('')
 
@@ -47,7 +50,7 @@ const projectId = computed(() => {
 })
 const project = computed(() => projectStore.currentProject)
 const stack = computed(() => (project.value ? getProjectStack(project.value) : []))
-const canSubmitPublication = computed(() => publication.value?.pending_version_number == null)
+const canSubmitPublication = computed(() => !publicationLoading.value && !publicationSaving.value && !generating.value && publication.value?.pending_version_number == null)
 const canWithdrawPublication = computed(() => Boolean(publication.value?.pending_version_number || publication.value?.public_version_number))
 
 function newRequestKey(): string {
@@ -58,6 +61,9 @@ function newRequestKey(): string {
 
 function fillPublicationForm(): void {
   const version = publication.value?.pending_version ?? publication.value?.public_version
+  publicDescription.value = project.value?.practice_template_id
+    ? version?.description?.split('\n\n练习要点：')[1] ?? ''
+    : version?.description ?? project.value?.description ?? ''
   if (version) {
     publicationTags.value = version.tags.join('，')
     publicationKind.value = version.kind
@@ -67,8 +73,34 @@ function fillPublicationForm(): void {
     humanReview.value = version.human_review_statement ?? ''
     return
   }
+  const source = project.value?.requirements?.map((entry) => entry.description)
+    .find((value) => typeof value === 'string' && value.startsWith('题目参考与改编'))
+  sourceLicense.value = typeof source === 'string' ? source : ''
   publicationTags.value = project.value?.tags.map((tag) => tag.name).join('，') ?? ''
   attribution.value = authStore.currentUser?.username ?? ''
+}
+
+watch([publicDescription, publicationKind, publicationTags, attribution, sourceLicense, aiStatement, humanReview],
+  () => { requestKey.value = '' })
+
+async function draftPublication() {
+  const current = project.value
+  const token = authStore.token
+  if (!current || !canSubmitPublication.value) return
+  generating.value = true
+  publicationError.value = null
+  try {
+    const result = await generateProjectDraft(current.id)
+    if (project.value !== current || authStore.token !== token) return
+    publicDescription.value = current.practice_template_id
+      ? result.goals.join('、')
+      : result.description
+    publicationTags.value = result.tags.join('，')
+    const note = current.practice_template_id ? 'AI 辅助整理了练习要点和标签。' : 'AI 辅助拟写了公开简介和标签。'
+    if (!aiStatement.value.includes(note)) aiStatement.value = [aiStatement.value, note].filter(Boolean).join('\n')
+  } catch (error) {
+    publicationError.value = getApiErrorMessage(error, '生成失败，仍可手动填写')
+  } finally { generating.value = false }
 }
 
 async function loadPublication(): Promise<void> {
@@ -109,6 +141,14 @@ function parsePublicationTags(): string[] | null {
 async function submitPublication(): Promise<void> {
   if (!project.value || projectId.value === null) return
   publicationError.value = null
+  const intro = publicDescription.value.trim()
+  if (!project.value.practice_template_id && project.value.description && !intro) {
+    publicationError.value = '请填写要在社区展示的简介，避免直接公开私人项目描述。'
+    return
+  }
+  const description = project.value.practice_template_id
+    ? project.value.description + (intro ? '\n\n练习要点：' + intro : '')
+    : intro
   const tags = parsePublicationTags()
   if (!tags) return
   if (!attribution.value.trim() || !sourceLicense.value.trim() || !aiStatement.value.trim()) {
@@ -126,6 +166,7 @@ async function submitPublication(): Promise<void> {
       request_key: requestKey.value,
       expected_project_updated_at: project.value.updated_at,
       kind: publicationKind.value,
+      ...(description ? { public_description: description } : {}),
       tags,
       attribution: attribution.value.trim(),
       source_license_statement: sourceLicense.value.trim(),
@@ -214,8 +255,18 @@ onBeforeUnmount(() => projectStore.clearCurrentProject())
 
       <section v-if="publicationOpen" class="publication-panel" aria-labelledby="publication-title">
         <div class="panel-title-row"><h2 id="publication-title">校园社区发布申请</h2><span>审核通过后公开固定快照</span></div>
-        <div v-if="!canSubmitPublication" class="inline-alert">已有版本等待审核，暂不能重复提交。</div>
+        <div v-if="publication?.pending_version_number" class="inline-alert">已有版本等待审核，暂不能重复提交。</div>
+        <div v-else class="form-actions">
+          <button type="button" class="secondary-command" :disabled="!canSubmitPublication" @click="draftPublication">
+            {{ generating ? '正在生成…' : 'AI 填写发布草稿' }}
+          </button>
+          <small>将名称、描述、语言和难度发给 AI，重写{{ project.practice_template_id ? '练习要点和标签，保留原题' : '简介和标签' }}。请核实来源和声明后再提交。</small>
+        </div>
         <div class="publication-form-grid">
+          <p v-if="project.practice_template_id" class="field is-wide">公开题干　{{ project.description }}</p>
+          <label class="field is-wide"><span>{{ project.practice_template_id ? '练习要点（附在原题后）' : '公开简介' }} · {{ project.name }}</span>
+            <textarea v-model="publicDescription" rows="3" :maxlength="project.practice_template_id ? 3000 : 5000" :disabled="!canSubmitPublication" />
+          </label>
           <label class="field"><span>内容类型</span><select v-model="publicationKind" :disabled="!canSubmitPublication"><option value="work">校园作品</option><option v-if="campusRole === 'teacher'" value="practice_template">实践项目模板</option></select></label>
           <label class="field"><span>署名</span><input v-model="attribution" maxlength="160" :disabled="!canSubmitPublication" /></label>
           <label class="field is-wide"><span>项目标签</span><input v-model="publicationTags" maxlength="254" :disabled="!canSubmitPublication" placeholder="例如：Vue，校园服务" /><small>逗号分隔，最多 5 个</small></label>
@@ -225,7 +276,7 @@ onBeforeUnmount(() => projectStore.clearCurrentProject())
         </div>
         <div v-if="publicationError" class="inline-alert is-error" role="alert">{{ publicationError }}</div>
         <div class="form-actions">
-          <button v-if="canWithdrawPublication" class="danger-command" type="button" :disabled="publicationSaving" @click="withdrawCurrentPublication">撤回发布</button>
+          <button v-if="canWithdrawPublication" class="danger-command" type="button" :disabled="generating || publicationSaving" @click="withdrawCurrentPublication">撤回发布</button>
           <RouterLink class="secondary-command" to="/community/governance">查看治理进度</RouterLink>
           <button class="primary-command" type="button" :disabled="publicationSaving || !canSubmitPublication" @click="submitPublication">{{ publicationSaving ? '正在提交…' : publication?.public_version_number ? '提交更新审核' : '提交发布申请' }}</button>
         </div>

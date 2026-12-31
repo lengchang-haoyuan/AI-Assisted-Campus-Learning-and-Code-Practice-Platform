@@ -17,6 +17,7 @@ export interface TagSummaryResponse extends TagResponse {
 }
 
 export interface CommunityProjectResponse {
+  practice_template_id?: string | null
   id: number
   publication_id: number
   publication_kind: PublicationKind
@@ -146,6 +147,7 @@ export interface PublicationPageResponse {
 }
 
 export interface PublicationRequestInput {
+  public_description?: string
   request_key: string
   expected_project_updated_at: string
   kind: PublicationKind

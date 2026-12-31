@@ -2,10 +2,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response, status
 
-from app.api.deps import CurrentUser, ProjectServiceDependency
+from app.api.deps import AIServiceDependency, CurrentUser, DatabaseSession, ProjectServiceDependency
 from app.api.presenters import to_project_list_response, to_project_response
 from app.schemas.project import (
     ProjectCreate,
+    ProjectDraft,
     ProjectListResponse,
     ProjectResponse,
     ProjectUpdate,
@@ -50,6 +51,17 @@ def get_project(
     service: ProjectServiceDependency,
 ) -> ProjectResponse:
     return to_project_response(service.get_project(project_id, current_user.id))
+
+
+@router.post("/{project_id}/ai-draft", summary="根据本人项目生成资料和发布草稿")
+async def draft_project(project_id: ProjectId, current_user: CurrentUser,
+                        service: ProjectServiceDependency, ai: AIServiceDependency,
+                        session: DatabaseSession) -> ProjectDraft:
+    project = service.get_project(project_id, current_user.id)
+    # 只传必要字段，等待模型期间不占用数据库连接。
+    session.rollback()
+    return await ai.project_draft(project.name, project.description,
+                                  project.language, project.difficulty.value)
 
 
 @router.put("/{project_id}", response_model=ProjectResponse, summary="更新项目")

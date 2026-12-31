@@ -5,7 +5,8 @@ FROM v_feedback f JOIN v_submission_versions v
 JOIN v_submissions s ON s.id=f.submission_id AND s.class_id=f.class_id
 JOIN v_class_memberships sm ON sm.id=s.student_membership_id AND sm.class_id=s.class_id
 JOIN v_campus_memberships cp ON cp.id=sm.campus_membership_id
-JOIN v_class_memberships tm ON tm.id=f.teacher_membership_id AND tm.class_id=s.class_id AND tm.member_role='teacher'
+JOIN v_class_memberships tm ON tm.id=f.teacher_membership_id AND tm.class_id=s.class_id
+JOIN v_campus_memberships reviewer ON reviewer.id=tm.campus_membership_id AND reviewer.user_id<>cp.user_id
 JOIN v_learning_records r ON r.id=f.learning_record_id AND r.user_id=cp.user_id
 WHERE f.decision='accept' AND v.status='accepted' AND f.created_at<TIMESTAMP '{cutoff}'
 

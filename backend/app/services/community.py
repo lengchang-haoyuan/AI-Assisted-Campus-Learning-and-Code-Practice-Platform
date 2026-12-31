@@ -190,6 +190,7 @@ class CommunityService:
         source_license_statement: str,
         ai_assistance_statement: str,
         human_review_statement: str | None,
+        public_description: str | None = None,
     ) -> dict[str, object]:
         publication_id = 0
         with self._repository.transaction():
@@ -204,7 +205,7 @@ class CommunityService:
                 else None
             )
             if existing is not None:
-                if not self._same_request(
+                if (public_description is not None and existing.description != public_description) or not self._same_request(
                     existing,
                     expected_project_updated_at=expected_project_updated_at,
                     kind=kind,
@@ -240,7 +241,7 @@ class CommunityService:
                     project_updated_at=project.updated_at,
                     kind=kind,
                     name=project.name,
-                    description=project.description,
+                    description=public_description or project.description,
                     difficulty=project.difficulty,
                     project_status=project.status,
                     language=project.language,

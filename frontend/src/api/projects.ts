@@ -35,3 +35,16 @@ export async function updateProject(
 export async function deleteProject(projectId: number): Promise<void> {
   await apiClient.delete(`/projects/${projectId}`)
 }
+
+export interface ProjectDraft {
+  description: string
+  goals: string[]
+  hints: string[]
+  tags: string[]
+  examples: string[]
+  output_requirement: string
+}
+
+export async function generateProjectDraft(id: number): Promise<ProjectDraft> {
+  return (await apiClient.post<ProjectDraft>('/projects/' + id + '/ai-draft', null, { timeout: 120000 })).data
+}

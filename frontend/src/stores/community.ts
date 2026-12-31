@@ -103,12 +103,15 @@ export const useCommunityStore = defineStore('community', () => {
   }
 
   async function fetchComments(projectId: number, page = 1): Promise<void> {
+    if (currentProject.value?.id !== projectId) return
     const sequence = ++commentRequestSequence
     commentsLoading.value = true
     commentsError.value = null
     try {
-      const result = await listProjectComments(projectId, page, 20)
-      if (sequence === commentRequestSequence) commentPage.value = result
+      const result = await listProjectComments(projectId, page, EMPTY_COMMENT_PAGE.page_size)
+      if (sequence !== commentRequestSequence || currentProject.value?.id !== projectId) return
+      commentPage.value = result
+      currentProject.value.comment_count = result.total
     } catch (error: unknown) {
       if (sequence === commentRequestSequence) {
         commentsError.value = getApiErrorMessage(error, '评论加载失败，请重试')
@@ -119,16 +122,27 @@ export const useCommunityStore = defineStore('community', () => {
     }
   }
 
+  async function refreshAfterCommentWrite(projectId: number, delta: 1 | -1): Promise<void> {
+    const project = currentProject.value
+    if (project?.id !== projectId) return
+    const total = Math.max(0, project.comment_count + delta)
+    const totalPages = Math.ceil(total / commentPage.value.page_size)
+    // 评论按创建时间升序排列。新增后查看末页，删除后尽量保留当前页。
+    const page = Math.max(1, delta === 1 ? totalPages : Math.min(commentPage.value.page, totalPages))
+    project.comment_count = total
+    commentPage.value = { ...commentPage.value, items: [], total, total_pages: totalPages, page }
+    try {
+      await fetchComments(projectId, page)
+    } catch {
+      // 写入已成功，列表保留加载错误和目标页，重试时只重新读取。
+    }
+  }
+
   async function addComment(projectId: number, content: string): Promise<CommentResponse> {
     actionLoading.value = true
     try {
       const comment = await createProjectCommentRequest(projectId, content)
-      commentPage.value = {
-        ...commentPage.value,
-        items: [...commentPage.value.items, comment],
-        total: commentPage.value.total + 1,
-      }
-      if (currentProject.value?.id === projectId) currentProject.value.comment_count += 1
+      await refreshAfterCommentWrite(projectId, 1)
       return comment
     } finally {
       actionLoading.value = false
@@ -136,17 +150,11 @@ export const useCommunityStore = defineStore('community', () => {
   }
 
   async function removeComment(commentId: number): Promise<void> {
+    const projectId = currentProject.value?.id
     actionLoading.value = true
     try {
       await deleteCommentRequest(commentId)
-      commentPage.value = {
-        ...commentPage.value,
-        items: commentPage.value.items.filter((comment) => comment.id !== commentId),
-        total: Math.max(0, commentPage.value.total - 1),
-      }
-      if (currentProject.value) {
-        currentProject.value.comment_count = Math.max(0, currentProject.value.comment_count - 1)
-      }
+      if (projectId !== undefined) await refreshAfterCommentWrite(projectId, -1)
     } finally {
       actionLoading.value = false
     }
@@ -178,6 +186,10 @@ export const useCommunityStore = defineStore('community', () => {
   }
 
   function clearDetail(): void {
+    detailRequestSequence += 1
+    commentRequestSequence += 1
+    detailLoading.value = false
+    commentsLoading.value = false
     currentProject.value = null
     commentPage.value = { ...EMPTY_COMMENT_PAGE }
     detailError.value = null

@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import PracticeLaunch from '@/components/PracticeLaunch.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 
 import { getAgentResult, runProjectAnalysis, runPromptAgent } from '@/api/agents'
 import { getApiErrorMessage, getApiErrorStatus } from '@/api/errors'
-import { getProject } from '@/api/projects'
+import { generateProjectDraft, getProject } from '@/api/projects'
 import {
   createProjectContext,
   findProjectContext,
@@ -173,6 +174,28 @@ async function load(): Promise<void> {
     if (valid(epoch, token)) contextError.value = getApiErrorMessage(error, '项目准备加载失败，请重试')
   } finally {
     if (valid(epoch, token)) loading.value = false
+  }
+}
+
+async function fillContextDraft() {
+  const epoch = generation, token = auth.token, id = projectId.value
+  if (!context.value) await createContext()
+  if (!valid(epoch, token) || !draft.value) return
+  contextSaving.value = true
+  contextError.value = null
+  contextNotice.value = null
+  try {
+    const result = await generateProjectDraft(id)
+    if (!valid(epoch, token)) return
+    const form = draft.value
+    if (!form.features.trim()) form.features = [...result.goals, '知识点：' + result.tags.join('、')].join('\n')
+    if (!form.constraints.trim()) form.constraints = [...result.hints, ...result.examples].join('\n')
+    if (!form.outputRequirement.trim()) form.outputRequirement = result.output_requirement
+    contextNotice.value = 'AI 已补全空白项。请核对提示和示例后保存，正式样例以题库为准。'
+  } catch (error) {
+    if (valid(epoch, token)) contextError.value = getApiErrorMessage(error, 'AI 补全失败，可手动填写')
+  } finally {
+    if (valid(epoch, token)) contextSaving.value = false
   }
 }
 
@@ -515,15 +538,17 @@ onBeforeUnmount(() => {
         <div>
           <p class="page-kicker">Project preparation</p>
           <h1>{{ project.name }} · 项目准备</h1>
-          <p>保存目标、材料和已定技术，再进入编程实践。</p>
+          <p>练习题可直接开始，项目资料可按需补充。</p>
         </div>
       </header>
 
       <section class="ai-template-preview" aria-labelledby="template-title">
-        <div><p class="page-kicker">Python 题库</p><h2 id="template-title">选择一道题开始实践</h2>
-          <p>在浏览器编写和运行代码，用公开样例或自己的 CSV 自测。提交后可查看反馈，修改时保留每个版本。</p>
+        <div><p class="page-kicker">Python 题库</p><h2 id="template-title">{{ project.practice_template_id ? '练习当前题目' : '选择一道题开始实践' }}</h2>
+          <p>在浏览器编写和运行 Python 代码，用公开样例自测。提交后可查看反馈，修改时保留每个版本。</p>
         </div>
-        <div class="ai-template-start"><RouterLink v-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入编程实践</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
+        <div class="ai-template-start">
+          <PracticeLaunch v-if="project.practice_template_id && project.status !== 'archived' && !isDirty && !contextSaving" :project-id="project.id" />
+          <RouterLink v-else-if="contextReady && !isDirty && !contextSaving" class="primary-command" :to="`/projects/${project.id}/practice`">进入编程实践</RouterLink><p v-else>先创建并保存一致的项目资料，即可开始。无需生成草案。</p><small>创建与查询不调用模型；AI 帮助由本人明确请求。</small></div>
       </section>
 
       <section class="ai-context-panel" aria-labelledby="context-title">
@@ -532,6 +557,12 @@ onBeforeUnmount(() => {
           <div v-if="context" class="ai-context-version"><strong>v{{ context.version }}</strong><span>{{ formatTime(context.updated_at) }}</span></div>
         </header>
 
+        <div class="form-actions">
+          <button type="button" class="secondary-command" :disabled="contextSaving || !!(draft?.features.trim() && draft.constraints.trim() && draft.outputRequirement.trim())" @click="fillContextDraft">
+            AI 补全练习资料
+          </button>
+          <small>用名称、描述、语言和难度补全空白项。首次使用会先创建基础资料。</small>
+        </div>
         <div v-if="contextError" class="inline-alert is-error" role="alert">
           <span>{{ contextError }}</span>
           <button v-if="context" type="button" @click="reloadContext()">载入最新版本，保留草稿</button>
@@ -550,6 +581,8 @@ onBeforeUnmount(() => {
             <button class="primary-command" type="button" :disabled="contextSaving" @click="syncProjectChanges">同步项目变更</button>
           </div>
 
+          <details class="ai-material-details" :open="isDirty || !project.practice_template_id">
+          <summary>查看和修改项目资料</summary>
           <form class="ai-context-form" @submit.prevent="saveContext">
             <label class="field field-span-2"><span>项目名称</span><input v-model="draft.projectName" maxlength="120" required /></label>
             <div class="field-span-2 ai-preparation-goal"><strong>项目目标</strong><p>{{ project.description || '暂未填写项目目标，请在项目详情的项目描述中维护。' }}</p><div class="form-actions"><RouterLink class="text-command" :to="`/projects/${project.id}`">在项目详情维护目标</RouterLink><button class="text-command" type="button" :disabled="contextSaving" @click="reloadContext()">刷新目标与资料</button></div><small>来自项目描述；从详情返回时重新载入。资料草稿会在刷新时保留。</small></div>
@@ -562,8 +595,8 @@ onBeforeUnmount(() => {
             <label class="field"><span>数据库</span><input v-model="draft.database" maxlength="100" placeholder="例如 MySQL" /></label>
             </div></fieldset>
             <label class="field field-span-2"><span>交付要求</span><textarea v-model="draft.outputRequirement" maxlength="5000" /></label>
-            <label class="field"><span>核心功能</span><textarea v-model="draft.features" placeholder="每行一项，最多 100 项" /></label>
-            <label class="field"><span>项目约束</span><textarea v-model="draft.constraints" placeholder="每行一项，最多 100 项" /></label>
+            <label class="field"><span>学习目标与知识点</span><textarea v-model="draft.features" placeholder="每行一项，最多 100 项" /></label>
+            <label class="field"><span>提示、示例与约束</span><textarea v-model="draft.constraints" placeholder="每行一项，最多 100 项" /></label>
             <details class="field-span-2 ai-material-details"><summary>结构化材料与高级详情</summary><div class="ai-context-form"><label class="field field-span-2"><span>项目需求 JSON</span><textarea v-model="draft.requirements" class="code-textarea" spellcheck="false" placeholder='[{"title":"需求名称"}]' /></label>
             <label class="field"><span>架构 JSON</span><textarea v-model="draft.architecture" class="code-textarea" spellcheck="false" placeholder='{"style":"modular"}' /></label>
             <label class="field"><span>扩展信息 JSON</span><textarea v-model="draft.extensions" class="code-textarea" spellcheck="false" placeholder="{}" /></label>
@@ -574,6 +607,7 @@ onBeforeUnmount(() => {
               <button class="primary-command" type="submit" :disabled="contextSaving">{{ contextSaving ? '正在保存…' : `保存 Context v${context.version}` }}</button>
             </div>
           </form>
+          </details>
 
           <details class="ai-context-metadata">
             <summary>查看字段来源与版本</summary>

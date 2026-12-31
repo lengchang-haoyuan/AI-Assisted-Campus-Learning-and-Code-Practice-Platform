@@ -1,617 +1,304 @@
 # ScholarHub · 高校项目实践与学习分析平台
 
-**毕业设计题目**　基于 Spark 的高校项目实践过程分析与可视化系统设计与实现
+**毕业设计题目｜基于 Spark 的高校项目实践过程分析与可视化系统设计与实现**
 
-学生可以在浏览器里写 Python、运行公开样例、保存多个提交版本，并按需请求 AI 讲解。教师可以布置项目、查看成果版本、给出反馈。平台用 Spark 把这些过程记录整理成可复核的分析批次，帮助使用者回答三个问题。
+学生改对了一道题，换一道题还会犯同样的错吗？ScholarHub 把练习、正式交版、教师评阅和逐点判题连起来。任课教师可以从班级图表回到具体作业，核对学生改了哪一版、哪些测试点恢复通过，以及同一知识点在下一道题的表现。
 
-- 学生在哪些题目上多次修改？哪些实践已由本人审阅并结束？
-- 哪些项目成果得到教师确认？从提交到第一次反馈等了多久？
-- 图表使用了哪次快照、哪些样本和哪一版统计规则？
+[启动项目](#启动项目) · [答辩演示路线](#答辩演示路线) · [业务流程与截图](#业务流程与截图) · [系统架构](#系统架构) · [双语言判题](#双语言判题) · [Spark 分析](#spark-分析) · [复核与排障](#复核与排障)
 
-[本地部署](#八本地部署与运行) · [在线编程](#23-python-题库与-ai-辅助实践) · [架构图](#三系统架构与数据流) · [指标口径](#五指标体系与统计口径) · [源码导航](#七技术栈与源码导航) · [验证步骤](#十验证方法与答辩展示)
+![任课教师查看演示班的退回问题分布、涉及学生人数与各类问题的下一版去向](docs/screenshots/spark-overview.png)
 
-| 想体验的功能 | 需要准备 | 从哪里开始 |
+> **图中数据来自隔离演示班。** 两名测试学生分别使用 Python 和 Java，完成两道作业，共形成 4 份作业、7 个正式版本、7 次容器判题、45 条逐点结果。页面数据经过 Spark 计算、校验、发布和教师查询。账号及评阅内容均为演示用。样本用于复核统计规则，不代表真实教学成效。
+
+## 答辩演示路线
+
+建议准备两个独立浏览器会话，一个登录教师，一个登录学生。先打开已发布的班级分析，再沿着一份作业回看证据。全新数据库没有演示账号或预置批次，需按下文建立班级并生成数据。
+
+| 环节 | 页面操作 | 可以当场核对什么 |
 | --- | --- | --- |
-| 项目管理、编程与版本提交 | MySQL、FastAPI、Vue 前端和支持 WebAssembly 的浏览器 | 注册登录 → 项目库 → 项目准备 → 进入编程实践 |
-| AI 提示、代码讲解和静态评审 | 在后端额外配置模型密钥 | 在实践页主动请求一次帮助，调用可能产生费用 |
-| 查看离线分析 | 当前账号可访问的已发布批次 | 数据 → 离线分析 → 选择来源与批次 |
-| 复现离线计算 | Java、PySpark、匹配协议的快照或固定样例 | [离线分析运行说明](#九离线分析运行说明) |
+| 1 · 提出问题 | 教师进入教学班，打开「退回问题分布」 | 这张图属于哪个班、哪个批次，截止到什么时间 |
+| 2 · 布置任务 | 从项目库选「去掉最高与最低分」，设截止时间，发布 | 师生看到相同的题意和公开样例 |
+| 3 · 保存与交版 | 学生进入工作台，保存两次，只选择第二次交作业 | 教师只收到一个正式版本，未交的草稿仍属个人 |
+| 4 · 退回与重交 | 教师查看公开失败点、选择退回原因，学生修正后再交 | 旧版代码、判题和评阅保留，新版单独记录 |
+| 5 · 分析与追溯 | 手动刷新批次，比较首版与全部相邻版本，再查看跨题表现 | 人数、退回次数、点对数的分母各不相同，明细可以回到原提交 |
 
-> **运行边界**　Python 草稿在浏览器中运行，服务端保存用户主动提交的版本。Spark 在独立的单机 `local[2]` 作业中计算，网页读取已发布结果。现有抽取和发布命令限定受控实验环境，新注册账号不会自动获得分析批次。
+**适合现场讲解的反例**　输入 `[6, 8, 8, 3]`，去掉一个最高分 8 和一个最低分 3，剩余 6 和 8，答案是 **14**。误删所有最高分会得到 6。这个错误和「筛选低于阈值的数」中擅自去重，都能检验“重复元素的处理”。只有明确考查这一点的用例才参与跨题比较。
 
-### 从一次练习读懂一张图
+## 当前功能
 
-下图来自受控样例。学生共创建了 **3 个会话**，其中 **2 个会话有提交**，合计 **3 个提交版本**。学习记录清洗题的两版代码属于同一个会话，所以这一行的“已提交”和“多次提交”各计 1 次。
-
-![按题目和版本统计实践会话、已提交、多次提交和本人结束](docs/images/practice-analytics.png)
-
-“已结束”由学生本人审阅后确认，教师对课程成果的确认单独统计。下文的[指标说明](#五指标体系与统计口径)给出了每项统计的分母、时间窗口和缺失值处理。
-
-## 目录
-
-- [一、选题背景与研究目标](#一选题背景与研究目标)
-- [二、系统功能](#二系统功能)
-- [三、系统架构与数据流](#三系统架构与数据流)
-- [四、大数据分析设计](#四大数据分析设计)
-- [五、指标体系与统计口径](#五指标体系与统计口径)
-- [六、数据可视化与结果解释](#六数据可视化与结果解释)
-- [七、技术栈与源码导航](#七技术栈与源码导航)
-- [八、本地部署与运行](#八本地部署与运行)
-- [九、离线分析运行说明](#九离线分析运行说明)
-- [十、验证方法与答辩展示](#十验证方法与答辩展示)
-- [十一、安全、隐私与发布说明](#十一安全隐私与发布说明)
-- [十二、局限与后续方向](#十二局限与后续方向)
-
-## 一、选题背景与研究目标
-
-### 1.1 研究背景
-
-高校项目实践通常同时涉及项目资料、任务安排、代码与成果版本、教师批改、学习记录以及辅助工具使用等多种数据。仅观察最终成果或简单累计学习时长，难以完整描述学生的实践过程：
-
-- **数据来源分散**：任务、提交、反馈分别记录在不同业务表，需要通过用户、项目、班级和成果版本建立关联。
-- **数据质量不一致**：重复记录、缺失时长、无效状态、来源声明和真实教师确认需要区别处理。
-- **时间口径复杂**：业务日期、UTC 时间、分析窗口和抽取截止时间不能混用。
-- **过程指标缺乏统一定义**：任务完成率、修订比例、确认比例和反馈等待时间需要明确分子、分母及适用群组。
-- **统计结果难追溯**：如果页面统计随业务数据变化，答辩或复核时难以解释“这张图来自哪一批数据”。
-
-### 1.2 研究目标
-
-本毕业设计围绕数据工程与可视分析构建以下闭环：
-
-1. **形成过程数据**：通过项目实践、任务管理、成果提交和反馈业务，形成具有关联关系的数据源。
-2. **固定分析输入**：从 MySQL 获取一致性快照，使同一批分析建立在同一数据截面之上。
-3. **实施离线计算**：使用 PySpark 和 Spark SQL 完成清洗、关联、事实表构建及聚合分析。
-4. **建立可复核指标**：保留统计分子、分母、覆盖情况、缺失情况和版本信息。
-5. **发布并展示结果**：通过只读接口与可视化页面呈现完整批次，支持按日核对和来源追溯。
-6. **约束解释边界**：区分过程事实与教学效果评价，避免从记录量或 AI 使用次数直接推断能力提升。
-
-### 1.3 大数据专业内容对应关系
-
-| 专业内容 | 项目中的具体实践 |
+| 使用者 | 主要功能 |
 | --- | --- |
-| 数据采集与集成 | 从 MySQL 多表抽取过程数据，使用一致性事务与关联闭包保证输入完整 |
-| ETL 与数据预处理 | 字段白名单、类型和枚举校验、去重、空值处理、跨表关系验证 |
-| 数据仓库分层 | ODS 固定源数据、DWD 过程事实、ADS 面向展示的聚合结果 |
-| 大数据计算 | Spark DataFrame、临时视图、Spark SQL、窗口函数、多表连接与分组聚合 |
-| 数据存储 | JSONL 快照、Parquet 列式事实与聚合产物、MySQL 分析结果服务表 |
-| 数据治理 | 质量报告、行数对账、来源校验、版本管理、批次追溯与失败隔离 |
-| 分析与可视化 | 趋势、来源分布、任务状态、提交修订与确认、反馈等待分布 |
-| 实验设计 | 固定样例、独立核算答案、边界用例与规模实验脚本；实验结果需结合实际环境核验 |
+| 个人用户 | 注册登录、个人项目、学习任务与记录、项目库、练习历史、个人离线分析 |
+| 学生 | 进入教学班任务、选择语言、保存尝试、确认交版、看公开失败信息和教师反馈、修改重交 |
+| 任课教师 | 建班和维护成员、从题库布置任务或自定义文字与仓库作业、评阅具体版本、多选退回原因、查班级分析 |
+| 校园管理员 | 初始化校园身份、签发邀请、管理账号。班内作业仍受任教关系约束 |
+| 社区用户与审核人员 | 项目申请公开、审核、点赞、收藏、评论、举报和处理 |
+| 配置了模型服务的用户 | 按需使用项目规划、Python 练习提示和代码讲解。未配置密钥也可演示教学主流程 |
 
-## 二、系统功能
+个人分析和班级分析分别发布。学生本人结束实践、浏览器自测通过、服务器测试通过、教师确认通过是四种不同的事实。注册账号不会自动得到校园权限或历史批次。
 
-### 2.1 项目与学习过程管理
+## 业务流程与截图
 
-系统提供用户认证、个人工作台、项目管理、项目上下文、学习计划、日常任务和学习记录等功能，用于承载高校项目实践过程。业务数据库既服务日常操作，也为离线分析提供数据来源。
+### 创建教学班和发布作业
 
-### 2.2 教学实践与反馈
+校园管理员签发身份邀请，师生领取后重新登录。教师从「我的任教班」进入班级，按校园身份编号添加成员，创建任务草稿并发布。可在任务页查看每名学生当前提交的版本和评阅状态。
 
-围绕校园身份、班级和作业组织实践活动，记录成果提交、成果版本以及教师反馈。分析时结合成员身份、提交归属、具体版本和反馈状态判断可信教学来源，而不是只相信记录中的来源标签。
+| 班级成员与任务列表 | 教师查看已发布作业 |
+| --- | --- |
+| [![演示班的教师、两名学生和任务入口](docs/screenshots/classroom.png)](docs/screenshots/classroom.png) | [![去掉最高与最低分的题目要求、截止时间和学生成果](docs/screenshots/assignment.png)](docs/screenshots/assignment.png) |
 
-### 2.3 Python 题库与 AI 辅助实践
+### 练习和正式提交
 
-1. 在项目库创建或打开项目，进入「项目准备」，创建项目 Context，填写并保存目标、技术栈和交付要求。
-2. 点击「进入编程实践」，选择题目并创建实践。确认阅读任务后，点击「编写与运行代码」。
-3. 运行脚本或测试样例，核对输出。如果需要帮助，可以请求提示、讲解或静态评审。
-4. 点击「保存为新的提交」保存版本。可以继续修改并追加版本，也可以审阅当前提交并结束本次实践。通过「实践历史」可回看原题、提交代码和反馈。
+学生从任务页点「开始做题」。工作台使用 CodeMirror，切换语言时保留各自草稿。Python 可以在浏览器用 Pyodide 运行公开样例，Java 在交版后由隔离环境编译。下图另用「隐藏学号中段」展示 Java 起始代码，这次练习未计入图中的两题分析。
 
-| 模式 | 输入与入口 | 结果 |
-| --- | --- | --- |
-| 运行脚本 | 按主程序运行 `main.py`，可预填多行标准输入 | 控制台显示打印内容和异常 |
-| 测试公开样例 | 加载模块，对每个样例调用题目指定的函数 | 逐例展示实际输出并与期望值核对 |
-| 自定义 CSV | 将自行填写的 CSV 文本传给同一函数 | 查看函数返回值，自行判断边界情况 |
+![Java 工作台左侧为函数约定与公开样例，右侧为语言切换和代码编辑器](docs/screenshots/editor.png)
 
-**示例**　下图在脚本模式下读取分组时长题的 CSV 数据。最后两条记录分别表示已知的 0 分钟和缺失时长。这段代码用于检查输入，完成题目还要按要求实现入口函数。
+一次练习会话允许保存多次。学生确认「用这版代码交作业」后，后端校验本人、班级、任务、截止时间和题目版本，从选中的保存记录生成正式快照。后续编辑私人项目不会改写已交内容。重复发送同一请求沿用请求标识。
 
-<img src="docs/images/python-practice.png" alt="浏览器内的 CodeMirror Python 编辑器和 Pyodide 控制台，输出区分零分钟与未知时长" width="640">
+### 教师评阅和版本对照
 
-CodeMirror 6 提供语法高亮、自动缩进、括号配对和补全。用 <kbd>Ctrl</kbd> + <kbd>空格</kbd> 调出补全，<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 运行，按 <kbd>Esc</kbd> 再按 <kbd>Tab</kbd> 离开编辑器。请把交互式 `input()` 放在 `if __name__ == "__main__":` 下，让样例测试可以直接调用函数。
+同一份「去掉最高与最低分」作业，首版仅通过 **3 / 7**，公开样例显示预期 14、实际 6。教师标注问题并退回。学生重交后通过 **7 / 7**，教师再确认通过。展开对应版本可以核对当时交出的内容。截图折叠了代码。
 
-#### 题目目录
+![同一份作业的第二版已通过，第一版仍保留原判题结果、公开失败样例和退回原因](docs/screenshots/versions.png)
 
-| 题目 | 题号与版本 | 入口函数 | 公开样例 |
-| --- | --- | --- | --- |
-| Python CSV 学习记录清洗 | `python-learning-csv` · 1.0 | `summarize_records(csv_text)` | T01、T04 |
-| Python CSV 分组时长统计 | `python-group-csv` · 1.0 | `group_minutes(csv_text)` | G01、G02 |
-
-后端的[题目定义](backend/app/practice/templates.py)包含输入约束、输出字段、公开样例和评审标准。每次创建实践都会绑定题号、题目版本和当时的项目资料。后续修改资料时，已有实践仍使用原快照。
-
-#### 运行、提交与评审
-
-- **运行**　首次按需加载随前端部署的 Pyodide 资源。每次运行创建独立 Worker，执行限时 5 秒，可手动停止。单份代码上限为 12,000 个字符。运行草稿不会创建提交、请求模型或写入分析数据。
-- **提交**　新版本只继承上一版的代码。自测声明和声明输出可留空，修改代码后需要重新填写。服务端核对用户提交的声明输出与公开样例期望值，不执行学生代码。
-- **评审**　AI 提示和静态评审需要用户主动请求。AI 建议、本人审阅和教师确认分别记录。公开样例通过只说明这些输入符合预期。
-- **旧版本访问**　独立工作流画布和执行引擎已移除。旧页面链接跳转项目库，工作流运行、节点读写和规划采纳接口返回 404。保留历史来源和学习报告所需的运行记录。
-
-### 2.4 离线过程分析
-
-通过固定快照计算学习记录、任务推进、成果修订、教师确认和反馈等待等指标；较新版本的分析协议还包含实践会话、尝试与事件汇总。结果按批次发布，页面只读取属于当前用户的已完成批次。
-
-## 三、系统架构与数据流
+## 系统架构
 
 ```mermaid
 flowchart TB
-    subgraph Web[业务交互与结果展示]
-        UI[Vue 3 前端]
-        Editor[CodeMirror 编辑器]
-        Runtime[Pyodide 浏览器 Worker]
-        Charts[ECharts 过程分析页面]
-    end
-    subgraph Service[业务与查询服务]
-        API[FastAPI 业务接口]
-        ReadAPI[只读分析接口]
-        Publish[受控发布与一致性校验]
-    end
-    subgraph Data[数据存储]
-        OLTP[(MySQL 业务表)]
-        Result[(MySQL 批次与日指标表)]
-    end
-    subgraph Offline[Spark 离线分析]
-        Export[只读一致性快照抽取]
-        ODS[ODS JSONL 与 manifest]
-        Quality[字段清洗 去重 关系校验]
-        DWD[DWD Parquet 过程事实]
-        ADS[ADS 聚合指标与 JSON 结果]
-        Audit[质量报告 血缘信息 作业元数据]
-    end
-    UI --> Editor -->|本地自测| Runtime
-    Editor -->|用户保存提交| API
-    UI --> API --> OLTP
-    OLTP --> Export --> ODS --> Quality --> DWD --> ADS
-    Quality --> Audit
-    ADS --> Publish --> Result --> ReadAPI --> Charts
-    Audit -.发布前核对.-> Publish
+    UI["浏览器 · Vue 3 / CodeMirror / ECharts"] -->|"登录、交版、评阅、看板"| API["Windows · FastAPI"]
+    UI -->|"Python 公开样例"| LOCAL["浏览器内 Pyodide"]
+    API -->|"提交版本和待判任务同事务写入"| DB[("MySQL 8")]
+    W["WSL 2 · 独立判题进程"] <-->|"本机管道"| B["Windows · 受限数据库连接"]
+    B <-->|"领取任务、写回结果"| DB
+    W -->|"逐点隔离执行"| C["Docker · Python / Java 21"]
+    DB -->|"按班级和 UTC 截止时间抽取"| S["去标识快照"]
+    S --> SP["WSL 2 · PySpark / Spark SQL"]
+    SP --> V["校验统计口径和明细"]
+    V -->|"追加有效批次"| DB
 ```
 
-架构采用“**在线业务与离线计算分离**”的方式：
-
-- **业务层**负责认证、权限、实践操作及过程记录，不承担每次页面访问的 Spark 计算。
-- **计算层**读取固定输入，不在 Spark 作业内部连接业务数据库，降低分析过程对在线业务的耦合。
-- **服务层**校验聚合与日明细的一致性后发布结果，通过 MySQL 提供低延迟查询。
-- **展示层**围绕同一完整批次展示图表、明细及来源，避免不同图表混用不同统计截面。
-
-## 四、大数据分析设计
-
-### 4.1 数据来源与关联模型
-
-主要分析对象包括学习记录、日常任务、项目、成果提交、提交版本、教师反馈、班级与校园成员关系。实践分析协议还包含实践会话、尝试和事件；AI 请求元数据作为辅助来源按需抽取。
-
-抽取不是简单导出某一张表：当记录关联到教学反馈时，需要补齐提交、版本、成员等父级关系，以保证后续判断有证据链。抽取使用字段白名单，不将完整业务正文或任意 JSON 元数据无差别复制到分析输入。
-
-对应入口：[ODS 抽取脚本](backend/scripts/export_ods_snapshot.py)。
-
-### 4.2 一致性快照与时间语义
-
-- 使用单连接、`REPEATABLE READ` 和只读一致性事务固定数据截面。
-- 保存 `source_cutoff`，约束快照中可参与计算的事件范围。
-- 业务分析时区为 `Asia/Shanghai`；时间戳按 UTC 处理，再转换为业务日期。
-- 任务的计划日期属于 `DATE`，不应像时间戳一样进行时区偏移。
-- 抽取窗口限制为 1～90 天；当前实践抽取还有单主体、最多 500 个会话的边界。
-- 当前为完整窗口抽取，不是基于增量水位的实时采集。
-
-这些约束使“统计日期”“源事件时间”和“源数据截止时间”具有不同且明确的含义。
-
-### 4.3 ODS：原始数据层
-
-ODS 保存固定源数据及快照清单，主要采用 JSONL 与 JSON 元数据组织。快照清单记录来源、统计窗口、主体、字段协议、数据类别和行数等信息。
-
-`dataset_kind` 区分：
-
-- `business`：业务数据类别；是否存在可展示批次取决于实际发布情况。
-- `controlled`：用于实验核验的受控样例。
-- `synthetic`：用于离线规模实验的合成数据，不能当作真实学生群体。
-
-快照文件操作见 snapshot_files.py。
-
-### 4.4 数据清洗与质量校验
-
-PySpark 在进入业务聚合前进行数据标准化和质量检查：
-
-- 检查字段结构、主键、数据类型、允许状态及时间字段。
-- 区分完全重复、无效记录与唯一有效记录。
-- 校验用户、项目、班级、提交、版本和教师反馈之间的关系。
-- 区分普通记录、可信教学记录与未经核实的来源声明。
-- 检查未来教学事件、数据归属及分析协议版本。
-- 保留未知时长，不将 `NULL` 自动补成 0。
-
-质量报告使用以下行数恒等式进行对账：
-
-```text
-原始行数 = 唯一行数 + 完全重复行数 + 无效行数
-```
-
-致命质量错误会阻止正常产物完成。异常与质量规则见 spark_quality.py 和 practice_quality.py。
-
-### 4.5 DWD：明细事实层
-
-DWD 将清洗后的源数据组织为可分析的过程事实，并保存为 Parquet：
-
-| 事实视图 | 主要内容 |
-| --- | --- |
-| `record_facts` | 学习记录、业务日期、来源类别和可信教学关联 |
-| `task_facts` | 窗口内任务、当前状态及逾期未完成标记 |
-| `cohort_facts` | 以首次提交进入窗口的成果群组、修订、最新确认、首次反馈等待 |
-| `practice_session_facts` | 实践会话、尝试次数及最新尝试状态 |
-| `practice_event_facts` | 会话内符合窗口与截止时间的过程事件 |
-| `practice_advice_facts` | 与已绑定审阅请求对应的问题建议事实 |
-
-实践相关事实由相应版本协议启用，不是所有历史批次都包含。
-
-Parquet 用于保存类型化的列式计算产物；事实中附加快照、作业和规则标识，以支持结果回查。核心实现见 [Spark 作业](analytics/spark_job.py)。
-
-### 4.6 ADS：应用汇总层
-
-Spark SQL 基于 DWD 事实和临时视图形成记录汇总、任务汇总、提交专题与日汇总。实践协议进一步生成事件和会话汇总。
-
-分析过程中使用：
-
-- `JOIN` 与关联完整性检查，构建多源过程事实。
-- `ROW_NUMBER()` 窗口函数，定位首次反馈或最新审阅事件。
-- `GROUP BY` 与条件聚合，统计状态、来源、覆盖情况和专题指标。
-- `DECIMAL` 与显式空分母处理，避免整数除法和无样本比例误读。
-- `UNION ALL`，将不同事实的按日统计汇总为同一批次日指标。
-
-SQL 定义见 [学习过程分析](analytics/learning_process.sql) 和 [实践过程分析](analytics/practice_process.sql)。
-
-### 4.7 发布、失败隔离与批次追溯
-
-计算产物先写入 `.incomplete` 目录，成功后才移动到正式 `jobs` 目录。作业保存质量报告、异常记录、血缘信息及运行环境；失败尝试不作为正常完成结果发布。
-
-发布服务再次校验：
-
-- 比例是否与分子、分母一致。
-- 日汇总是否与总体汇总一致。
-- 日期是否重复或超出统计窗口。
-- 来源分类、时长覆盖和提交群组是否满足约束。
-
-结果发布具有幂等和不可变约束：相同已完成内容可重放，已完成批次不允许以不同内容覆盖。接口仅返回当前用户可见的 `completed` 批次。
-
-每批结果保留 `snapshot_id`、`job_id`、`batch_id`、来源结构版本、指标版本和质量规则版本，形成“**来源快照—计算作业—发布批次—可视化结果**”的追溯链。
-
-## 五、指标体系与统计口径
-
-| 分析维度 | 指标或定义 | 解释边界 |
+| 数据层次 | 如何关联 | 计数规则 |
 | --- | --- | --- |
-| 记录覆盖 | 有效唯一记录数、活跃天数、已知时长条数、缺失时长条数 | 没有记录不等于没有实践 |
-| 已知时长 | 非空 `duration_minutes` 的合计 | 只反映已记录分钟，不代表全部投入时间 |
-| 来源可信度 | 普通、可信教学、未核实声明的记录数量 | 可信教学需有真实关系链，不能只看标签 |
-| 任务完成率 | 已完成任务数 ÷ 全部任务数 × 100% | 取消任务仍在分母内；空任务集合没有完成率样本 |
-| 逾期未完成 | 计划日期早于截止时点的业务日期，且状态为待办或进行中 | 基于快照状态，不重建历史状态变化 |
-| 提交群组 | 首次提交时间进入分析窗口的成果集合 | 不以最新修改时间替代首次提交时间 |
-| 修订比例 | 存在多版本的成果数 ÷ 群组成果数 × 100% | 多次修订不直接证明能力提升 |
-| 确认比例 | 最新版本满足确认条件的成果数 ÷ 群组成果数 × 100% | 首次通过也可被确认，修订不是必经步骤 |
-| 修订后确认比例 | 修订且确认的成果数 ÷ 修订成果数 × 100% | 描述过程结果，不构成因果效果评估 |
-| 首次反馈等待 | 从首次反馈对应版本的提交时间到首次反馈时间 | 未收到反馈的样本不按等待 0 分钟计入均值 |
-| 实践过程 | 会话数、尝试数、请求、提交、取消、恢复及本人结束事件等 | 本人结束、AI 审阅、教师确认必须分开解释 |
+| 保存的练习尝试 | `request_payload.practice_attempt_id` 指向明确选交的尝试 | 班级只计被正式引用的不同保存记录 |
+| 正式作业版本 | `submission_id` 与 `version_number` 定位同一作业的版本，`submission_versions.id` 唯一标识该版 | `practice_snapshot` 固定题目、语言和代码，旧记录缺失关联时保持未知 |
+| 判题运行 | `judge_runs.submission_version_id` 指向正式版本 | 重判保留历史，同版多次运行不增加交版数 |
+| 单次运行的测试点 | `judge_case_results.run_id` 和 `test_id` | 先确定截止时有效运行，再取其逐点结果 |
+| 班级统计 | `class_review_batches.metrics` 保存汇总和明细索引 | 按班、批次和权限读取，旧数组批次仍可查看原指标 |
 
-首次反馈等待时间按分钟划分为 `[0,60)`、`[60,240)`、`[240,1440)`、`[1440,+∞)`，同时展示覆盖样本数，避免只给均值而隐藏样本范围。
+## 启动项目
 
-新版实践批次中的 `by_template` 按本人、题号和版本汇总。以业务日期窗口内创建、早于快照截止时间的会话为样本。每个会话只计一次，按截至快照的提交版本数区分已提交（至少一版）与多次提交（至少两版）。本人结束要求会话已完成且最后一次提交已由本人审阅。窗口内提交事件单独计数。求助、取消和恢复不会增加提交版本数。旧批次若没有该字段，页面提示未提供分题统计。
+### 已配置的 Windows 电脑
 
-**空值与零值不同**：0 分钟是已知值，未知时长不是 0；没有任务、没有反馈或没有批次时，应展示无样本或空状态，而不是制造 0% 或“学习不足”的结论。
-
-## 六、数据可视化与结果解释
-
-离线分析页使用 ECharts 展示：
-
-- 记录分钟与记录覆盖的日趋势。
-- 普通、可信教学及未核实声明的来源分布。
-- 任务完成、取消和未完成状态。
-- 成果提交群组、修订与确认过程。
-- 首次反馈等待分布及样本覆盖。
-- 实践专题、可解释建议和按日核对明细。
-
-页面支持数据来源选择、批次选择和统计窗口筛选，并展示分析来源及版本信息。日期定位用于查看日明细，不把完整批次的总体指标悄悄改成单日指标。对全部时长未知的日期，趋势图保留缺失含义，不以零值连接制造确定性。
-
-页面入口：[OfflineAnalyticsView.vue](frontend/src/views/OfflineAnalyticsView.vue)。
-
-## 七、技术栈与源码导航
-
-| 层次 | 技术与职责 |
-| --- | --- |
-| 前端 | Vue 3、TypeScript、Vite、Pinia、Element Plus、Vue Router |
-| 编程实践 | CodeMirror 6、Pyodide、WebAssembly、Web Worker |
-| 分析图表 | ECharts |
-| 后端 | Python、FastAPI、Pydantic、SQLAlchemy、JWT |
-| 业务数据库 | MySQL 8、InnoDB、事务、外键与唯一约束 |
-| 离线计算 | PySpark、Spark SQL、DataFrame、窗口函数、聚合分析 |
-| 分析文件 | JSONL、JSON、Parquet |
-| 本地环境 | Windows、PowerShell、WSL2、Java、pnpm |
-
-```text
-ScholarHub\
-├── analytics\                     # Spark 作业、SQL、质量规则与实验脚本
-├── backend\
-│   ├── app\
-│   │   ├── api\                   # 业务及只读分析接口
-│   │   ├── models\                # 数据模型
-│   │   ├── repositories\          # 数据访问与批次事务
-│   │   ├── schemas\               # 请求、响应及分析协议
-│   │   ├── services\              # 业务规则、分析发布与查询
-│   │   └── practice\              # 引导式实践与审阅
-│   ├── scripts\                   # 抽取、发布、迁移与验证入口
-│   ├── tests\                     # 后端测试
-│   ├── migrations\                # 增量迁移
-│   ├── schema.sql                 # 空库初始化
-│   └── .env.example               # 后端配置模板
-├── frontend\src\
-│   ├── views\                     # 项目准备、实践工作台与离线分析页面
-│   ├── components\                # 代码编辑器、实践反馈与分析图表
-│   └── practice\                  # Pyodide 加载、执行与自测
-├── scripts\                       # 本机启动与维护
-├── 开发相关文档\
-│   ├── 答辩材料\                  # 复现手册、代码定位与答辩演示指南
-│   └── 阶段报告\AI大数据改造\V2\  # Spark 固定样例、输入索引、受控作业产物与发布清单
-├── 一键启动.cmd
-└── README.md
-```
-
-### 7.1 按功能查找源码
-
-| 任务 | 实现入口 |
-| --- | --- |
-| 编辑项目资料、处理版本冲突 | [项目准备页](frontend/src/views/ProjectAIWorkspaceView.vue) · [资料服务](backend/app/services/project_context.py) |
-| 查找题目、管理提交与历史 | [实践工作台](frontend/src/views/PracticeWorkbenchView.vue) · [实践 API](backend/app/api/v1/practice.py) · [实践服务](backend/app/services/practice.py) |
-| 编辑并运行 Python | [CodeMirror 编辑器](frontend/src/components/PythonCodeEditor.vue) · [运行控制](frontend/src/practice/runPython.ts) · [Worker](frontend/src/practice/pythonWorker.js) · [样例执行](frontend/src/practice/selftest.py) |
-| 理解 AI 辅导与评审依据 | [提示和讲解](backend/app/practice/agent.py) · [静态评审](backend/app/practice/review.py) · [反馈证据](backend/app/practice/evidence.py) |
-| 从 MySQL 抽取一致性快照 | [抽取脚本](backend/scripts/export_ods_snapshot.py) |
-| 构建事实表并汇总指标 | [Spark 主作业](analytics/spark_job.py) · [学习过程 SQL](analytics/learning_process.sql) · [实践分题 SQL](analytics/practice_process.sql) |
-| 核对统计与发布结果 | [实践协议](analytics/practice_contract.py) · [独立核算](analytics/practice_answers.py) · [准备发布](analytics/prepare_publication.py) · [受控发布](backend/scripts/publish_analytics.py) |
-| 追踪一次批次查询 | [离线分析 API](backend/app/api/v1/analytics.py) · [分析服务](backend/app/services/analytics.py) · [批次仓储](backend/app/repositories/analytics.py) · [分题展示](frontend/src/components/PracticeAnalyticsPanel.vue) |
-| 了解单机规模实验 | [基准测试脚本](analytics/benchmark_s06.py) |
-
-### 7.2 常用接口
-
-以下路径统一加上 `/api/v1` 前缀。登录后在请求头携带 `Authorization: Bearer <token>`。请求字段、必填项和返回结构以启动后的 [FastAPI 交互文档](http://127.0.0.1:8000/docs) 为准。
-
-| 方法 | 相对路径 | 用途 |
-| --- | --- | --- |
-| GET / POST / PUT | `/projects/{project_id}/context` | 读取、创建或按版本更新项目资料 |
-| GET | `/practice-templates` | 获取可选题目与版本 |
-| GET / POST | `/projects/{project_id}/practice-sessions` | 查看历史或创建实践 |
-| GET | `/practice-sessions/{session_id}` | 读取题目快照、当前状态与提交记录 |
-| POST | `/practice-sessions/{session_id}/attempts` | 保存新的代码版本 |
-| POST | `/practice-sessions/{session_id}/actions` | 处理提示、讲解、评审、确认、取消或恢复 |
-| GET | `/offline-analytics/batches` | 查询本人可见的已完成批次 |
-| GET | `/offline-analytics/batches/{batch_id}` | 获取同一批次的汇总、日明细和专题指标 |
-| POST | `/offline-analytics/batches/{batch_id}/recommendation-applications` | 将用户选中的建议转为学习任务 |
-
-## 八、本地部署与运行
-
-### 8.1 环境准备
-
-业务服务需要 Python 3.11+、MySQL 8、Node.js 和 pnpm；原有本机说明使用 Python 3.12 与 Node.js 22。前端依赖版本以 package.json 和锁文件为准，安装前需核对所选 Node.js 版本是否满足实际依赖的引擎要求。
-
-离线计算另外需要 **兼容的 Java、PySpark 和 Python 环境**，建议按已有 WSL2 实验环境运行。`backend\requirements.txt` 是 API 依赖，不包含完整 Spark 环境；仅安装后端依赖不能直接运行离线作业。
-
-克隆仓库后，以下命令均以项目根目录为起点，使用 Windows PowerShell：
+在仓库根目录打开 PowerShell，或双击 [一键启动.cmd](一键启动.cmd)。下面两种启动方式任选其一。
 
 ```powershell
-git clone https://github.com/lengchang-haoyuan/AI-Assisted-Campus-Learning-and-Code-Practice-Platform.git
-cd AI-Assisted-Campus-Learning-and-Code-Practice-Platform
-```
-
-后端与前端各使用一个终端，分别从克隆后的项目根目录开始。
-
-### 8.2 后端配置与数据库
-
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
-```
-
-如果已有 `.env`，保留原文件并逐项对照模板，不要覆盖本地配置。填写：
-
-| 变量 | 用途 |
-| --- | --- |
-| `DATABASE_URL` | 本地 MySQL 连接，凭据只在本地配置 |
-| `JWT_SECRET` | 至少 32 字符的随机签名密钥 |
-| `CORS_ORIGINS` | 允许访问 API 的前端来源 |
-| `DEEPSEEK_API_KEY` | 使用 AI 功能时配置；不可提交仓库 |
-| `DEEPSEEK_MODEL` | 模型名称，与实际服务可用配置对应 |
-
-在后端目录运行以下命令可生成随机签名密钥。仅将结果保存到本机的 `backend/.env`。数据库地址格式见[后端环境模板](backend/.env.example)。
-
-```powershell
-.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-首次在空库初始化：
-
-```powershell
-mysql --default-character-set=utf8mb4 --user=root --password --execute="source schema.sql"
-```
-
-建库脚本使用 `scholarhub` 数据库。已有数据库应先备份、核对结构并审查所需增量迁移，不要重复执行空库建表过程。运行账号建议使用最小权限的专用数据库用户。
-
-启动后端：
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-### 8.3 前端运行
-
-另开终端，从项目根目录执行：
-
-```powershell
-cd frontend
-pnpm install --frozen-lockfile
-if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
-pnpm dev
-```
-
-同样不要覆盖已有前端配置。服务地址：
-
-| 入口 | 地址 |
-| --- | --- |
-| 前端 | <http://127.0.0.1:5173> |
-| API 文档 | <http://127.0.0.1:8000/docs> |
-| 健康检查 | <http://127.0.0.1:8000/api/v1/health> |
-
-### 8.4 一键启动
-
-本机依赖、配置和数据库已经准备好后，可在项目根目录双击 [一键启动.cmd](一键启动.cmd)，或运行：
-
-```powershell
+# 常规启动，检查 MySQL、WSL、Java、PySpark 和前后端，成功后打开登录页
 .\一键启动.cmd
 
-# 只使用网页业务，不检查 WSL 离线环境
-.\一键启动.cmd -SkipWsl
+# 只演示网页和业务 API，跳过 WSL 检查，不自动打开浏览器
+.\一键启动.cmd -SkipWsl -NoBrowser
 ```
 
-启动器检查并准备已有服务，不会自动安装所有依赖、重建数据库、迁移或导入样例。检查 WSL/PySpark 环境也不等于自动执行一次 Spark 分析。参数、日志和故障处理见[启动说明](scripts/启动说明.md)。
+[登录页](http://127.0.0.1:5173/login) · [后端健康检查](http://127.0.0.1:8000/api/v1/health) · [FastAPI 接口文档](http://127.0.0.1:8000/docs)
 
-### 8.5 首次运行排查
+[启动器](scripts/Start-ScholarHub.ps1) 默认使用 `MySQL80` 和 `Ubuntu-24.04`，可用 `-MySqlServiceName`、`-WslDistribution` 指定本机名称。它会复用可用的项目服务。镜像构建、判题进程和 Spark 批次各自独立，启动网页不会自动执行这三项。
 
-| 现象 | 核对步骤 |
+### 新电脑首次配置
+
+| 范围 | 演示环境 | 用途 |
+| --- | --- | --- |
+| Windows 基础服务 | Git、MySQL 8、Python 3.12、Node.js 22、pnpm 11 | 前后端及业务数据 |
+| WSL 2 / Ubuntu 24.04 | Python 3、OpenJDK 17、PySpark 4.2.0 | 本地 Spark SQL 计算 |
+| Docker Desktop 的 Ubuntu 集成 | Python 3.12.12、Temurin JDK 21.0.9 容器 | 五题双语言正式判题，按需启用 |
+
+**第一步 · 获取代码和依赖**　在 Windows PowerShell 执行。保留脚本的 LF 换行，便于 WSL 读取。
+
+```powershell
+git clone -c core.autocrlf=input https://github.com/lengchang-haoyuan/AI-Assisted-Campus-Learning-and-Code-Practice-Platform.git ScholarHub
+Set-Location ScholarHub
+py -3.12 -m venv backend\.venv
+& .\backend\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
+if (!(Test-Path .\backend\.env)) { Copy-Item .\backend\.env.example .\backend\.env }
+Push-Location frontend
+pnpm install --frozen-lockfile
+Pop-Location
+```
+
+**第二步 · 初始化空库**　在根目录用获授权的数据库账号打开 MySQL 客户端，例如 `mysql --default-character-set=utf8mb4 -u root -p`。先确认目标实例没有同名业务库，再在客户端执行以下命令。[新装脚本](backend/schema.sql) 会创建并选中 `scholarhub`。
+
+```sql
+SOURCE backend/schema.sql
+SELECT DATABASE();
+SHOW TABLES;
+```
+
+已有数据时先备份，按[现有库升级说明](analytics/CLASS_REVIEWS.md#启用)核对缺少的迁移。不要对已有库重放新装脚本或重复执行迁移。业务应用使用仅获目标库所需权限的本机账号。
+
+**第三步 · 填写本机配置**　编辑 `backend/.env`，字段见 [配置模板](backend/.env.example)。不要提交本机配置、密钥、数据库备份或真实学生记录。
+
+| 配置项 | 填写方式 |
 | --- | --- |
-| 无法注册或登录 | 先访问健康检查，再核对 `backend/.env` 中的数据库地址、库名、用户权限和签名密钥。确认已在空库执行建表脚本 |
-| 浏览器连不上 API | 检查 `frontend/.env` 的 `VITE_API_BASE_URL` 是否包含 `/api/v1`。将实际访问的前端来源加入 `CORS_ORIGINS`，修改后重启对应服务 |
-| Python 首次运行加载较慢 | 查看浏览器网络面板中 WebAssembly 和标准库资源的加载结果。资源加载与代码执行分别计时，执行超时后可修改代码重试 |
-| 更新资料时发生版本冲突 | 使用「载入最新版本，保留草稿」比较差异，再合并保存。确认不再需要本地编辑时才选择「放弃草稿并刷新」 |
-| 运行成功却看不到历史 | 本地运行只展示结果，点击「保存为新的提交」后才能在实践历史中查看 |
-| 离线分析为空 | 核对账号、数据来源与所选窗口是否有已发布批次。网页启动、注册和保存代码均不会触发离线发布 |
+| `DATABASE_URL` | `mysql+pymysql://用户名:编码后的密码@127.0.0.1:3306/scholarhub?charset=utf8mb4`，密码中的保留字符需做 URL 编码 |
+| `JWT_SECRET` | 独立随机密钥，至少 32 个字符。可在本机用 `py -3.12 -c "import secrets; print(secrets.token_urlsafe(48))"` 生成 |
+| `DEEPSEEK_API_KEY` | 仅调用外部模型时配置。答辩可留空，注意数据授权和调用费用 |
+| `JUDGE_ENABLED` | 默认 `false`，需要正式判题时按下文完成配置再开启 |
+| `JUDGE_DATABASE_URL` | 判题专用本机受限账号，与业务连接指向同一个获准数据库 |
 
-## 九、离线分析运行说明
+**第四步 · 启动和建班**　现在可以运行网页模式。需要分开查看日志时，改用两个 PowerShell 窗口，均从仓库根目录开始。
 
-### 9.1 计算入口
-
-在仓库根目录及已配置好的 Spark 环境中，使用模块入口执行作业：
-
-```bash
-python -m analytics.spark_job --help
+```powershell
+# 窗口 A
+Set-Location backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-输入、输出和作业编号为必填参数。以下变量需要替换为已准备的有效快照路径、输出目录及未使用过的作业编号：
-
-```bash
-python -m analytics.spark_job --input "$SNAPSHOT_DIR" --output "$ANALYTICS_OUTPUT" --job-id "$JOB_ID" --rule-version quality-1.0
+```powershell
+# 窗口 B
+Set-Location frontend
+pnpm run dev
 ```
 
-- 输入必须是符合协议的固定快照或代码允许的固定样例。
-- `quality-1.0` 对应 1.0 协议；实践 2.0 输入需使用匹配的 `quality-2.0`，不能任意混合来源、指标与质量版本。
-- `job-id` 只能使用字母、数字、下划线或短横线，长度为 1～100，已有完成作业不允许覆盖。
-- 作业读取仓库中的数据字典和 SQL，因此应保留所依赖的实验契约文件。
+首次建校时先注册一个本人管理的账号，核实其用户主键。仅在尚无校园管理员的新环境中，由部署人员在根目录执行一次初始化。
 
-### 9.2 产物结构
+```powershell
+$adminId = [int](Read-Host "已核实的管理员用户 ID")
+Push-Location backend
+.\.venv\Scripts\python.exe -m app.cli.init_campus_admin --user-id $adminId --reason "首次初始化演示校园管理员"
+Pop-Location
+```
+
+管理员重新登录，在账号管理为演示师生签发邀请。师生各自注册、领取对应校园身份并重新登录。教师建班、加学生、发布作业后，学生才能从班级入口提交。禁止教师自评，其他班级和无关私人草稿不在任课教师的读取范围内。
+
+## 双语言判题
+
+[原项目库](backend/app/practice/exercises.json) 保留 60 道标准题。以下五题共用题干、测试编号和预期结果，语言差异由[题目模板](backend/app/practice/templates.py)处理。`py-` 是历史题号，不能据此前缀判断提交语言。其余标准题仍走 Python 练习和交版流程，自定义任务不登记判题。
+
+| 题号 | 题目 | 重点 |
+| --- | --- | --- |
+| `py-leap` | 判断闰年 | 整百年与四百年的例外 |
+| `py-mask` | 隐藏学号中段 | 最短长度、前导零和 Unicode 码点 |
+| `py-normalize` | 规范课程编号 | 空字符串、制表符与空白规则 |
+| `py-below` | 筛选低于阈值的数 | 严格小于、顺序和重复值 |
+| `py-trim-total` | 去掉最高与最低分 | 每端只去掉一次、全部相等和并列最高 |
+
+### 准备和启停
+
+1. 按[判题部署说明](backend/judge/README.md)准备 Docker Desktop 的 WSL 2 集成、受限账号及[判题配置](backend/judge/config.env.example)。从 Windows 仓库根目录执行 `wsl.exe -d Ubuntu-24.04`，进入 Ubuntu。
+2. 在 Ubuntu 中执行下面的准备命令。答辩前完成下载和构建，执行学生代码时使用本机缓存。
+3. 需要登记新任务时，在 Windows 填好专用连接，设置 `JUDGE_ENABLED=true` 并重启 FastAPI，然后在 Ubuntu 单独启动判题进程。
+
+```bash
+# Ubuntu，当前目录为仓库根目录。以下准备工作只需在首次部署或更换镜像时执行
+cd backend
+docker version
+docker pull python:3.12.12-slim-bookworm
+docker pull eclipse-temurin:21.0.9_10-jdk-jammy
+sh judge/build.sh
+python3 -m tests.verify_judge_images
+```
+
+```bash
+# Ubuntu，当前目录为 backend
+sh judge/worker.sh start
+sh judge/worker.sh status
+# 演示结束时再执行
+sh judge/worker.sh stop
+```
+
+开关关闭时不登记新任务，开启后也不会自动补判旧作业。开启登记但进程暂停时，已交作业仍可评阅。恢复进程后继续处理积压。网页「版本与反馈」分别显示状态、通过数、排队、编译和执行时间，以及可公开的失败诊断。
+
+**执行边界**　Java 在容器中编译，单个测试点使用独立容器。判题进程在容器外比较实际值和预期值。学生容器关闭外网、使用非特权用户、只读根文件系统和临时目录，限制 CPU、内存、进程数、时间和输出。容器不接收数据库凭据、宿主目录或 Docker 套接字。此配置面向单机演示。服务端测试向量随源码提供，公开仓库中的题目不能当作保密考试题库。
+
+## Spark 分析
+
+### 先看两种不同的变化
+
+**教师退回的问题是否再次出现？**　[评阅 SQL](analytics/class_reviews.sql) 先在同一份提交内按版本号和稳定主键排序，用窗口函数查找相邻版本，再展开去重后的多选标签。首版到第二版按作业份数统计，全部相邻版本按退回事件统计。不同标签可指向同一份作业，不能直接相加。
+
+| 下一版去向 | 是否进入同类问题重复率的分母 |
+| --- | --- |
+| 已通过 | 是 |
+| 同类仍在，含新旧问题并存 | 是，同时进入分子 |
+| 仅退回其他问题 | 是 |
+| 未重交、已交待评、缺版或标签不明等无法判定的情况 | 否，分别列出 |
+
+例如 4 份首版带有同一标签，第二版分别为通过、同类退回、待评和未交。可判定的只有 2 份，所以重复率为 **1 / 2**，未重交为 **1 份**。原标签未再出现也可能意味着教师改标了其他问题。重交中位数从退回时刻算到下一版提交，未重交不计为零秒。
+
+**客观测试是否修复，换题后还会出错吗？**　[判题 SQL](analytics/class_judging.sql) 单独汇总逐点记录，避免多选标签与多个测试点相乘。每个正式版本只取截止时最后一次已完成的有效运行，按完成时间和运行主键排序。
+
+- **同题修复率**取失败转通过数，除以失败转通过与失败仍失败之和。需版本连续、题号、题目版本、测试集、语言和测试点一致。通过转失败、持续通过和不可比另列。
+- **跨题复现率**只观察同班同一学生、同语言、同知识点。先前有必要点失败，修复版全部必要点通过，才形成一次修复。按提交时间和版本主键寻找截止前下一道不同题的首次可比表现。
+- 编译失败、运行异常、缺失必要点或没有后续可比版本，不能推断知识点掌握情况。分母为空显示「暂无样本」。
+
+下图的“重复元素的处理”有 **8 对**错误测试点转为通过。按修复版本和知识点去重后，有 **3 次**修复，后续跨题 **1 次失败、1 次通过、1 次无证据**。复现率为 **1 / 2**。这也解释了为什么同题修复率达到 100% 时，换题仍可能出错。
+
+[![同一批次的教师标签统计、正式判题变化和修复后的跨题表现](docs/screenshots/spark-report.png)](docs/screenshots/spark-report.png)
+
+### 手动更新一个班级
+
+首次准备 Spark 时，在 **Ubuntu** 安装 Java 和 PySpark，已有对应环境可跳过。这里的 Java 供 Spark 使用，与学生 Java 容器相互独立。
+
+```bash
+sudo apt update
+sudo apt install -y python3-venv openjdk-17-jdk-headless
+python3 -m venv ~/scholarhub-analytics/.venv
+~/scholarhub-analytics/.venv/bin/python -m pip install pyspark==4.2.0
+java -version
+~/scholarhub-analytics/.venv/bin/python -c "import pyspark; print(pyspark.__version__)"
+```
+
+在 **Windows PowerShell 仓库根目录**执行以下命令。先确认 `backend/.env` 指向获准写入统计批次的库。每次选择一个班级和一个新批次名，Windows 与 WSL 共用项目目录。
+
+```powershell
+$classId = [int](Read-Host "当前教学班 ID")
+$job = "class-$classId-$(Get-Date -Format yyyyMMddHHmmss)"
+$env:PYTHONPATH = "$PWD/backend;$PWD"
+$python = ".\backend\.venv\Scripts\python.exe"
+& $python -m analytics.class_reviews extract --class-id $classId --job-id $job
+if ($LASTEXITCODE) { throw "抽取失败" }
+wsl.exe -d Ubuntu-24.04 -- bash -lc "export SPARK_LOCAL_IP=127.0.0.1; ~/scholarhub-analytics/.venv/bin/python -m analytics.class_reviews compute --job-id $job"
+if ($LASTEXITCODE) { throw "计算失败" }
+& $python -m analytics.class_reviews publish --job-id $job
+if ($LASTEXITCODE) { throw "发布失败" }
+```
+
+1. **抽取**　以 UTC 截止时间冻结班内已发生的事件。快照只保留班内去标识键、版本、标签和结构化测试事实，排除姓名、联系方式、代码、评语正文、测试输入和答案。
+2. **计算**　Spark 对正式版本和逐点记录分别计算。没有判题数据时仍能统计教师评阅。个人学习与个人练习沿用各自的离线流程。
+3. **发布**　校验版本、分类总数、比例分母和明细引用后追加批次。刷新失败时保留上次有效结果。教师重新打开「退回问题分布」，核对批次和本地时间，按作业及起始版本筛选。
+4. **追溯**　任课教师可查询本班汇总和按批次分页的明细引用。具体版本和评语由业务接口重新鉴权。统计按批次更新，新提交不会立即改变已发布图表。
 
 ```text
-分析输出目录\
-├── .incomplete\                   # 未完成或失败尝试
-└── jobs\
-    └── 作业编号\
-        ├── attempt.json
-        ├── manifest.json          # 环境、窗口、版本与作业元信息
-        ├── quality.json           # 质量统计与对账结果
-        ├── exceptions.json        # 异常信息
-        ├── lineage.json           # 事实层计数及关联信息
-        ├── dwd\                   # Parquet 明细事实
-        └── ads\                   # Parquet 聚合与 JSON 分析结果
+GET /api/v1/campus/classes/{class_id}/review-metrics
+GET /api/v1/campus/classes/{class_id}/review-metrics/{job_id}/details?kind=transfers&knowledge_id=duplicates&outcome=failed_again
 ```
 
-实践版本还会输出相应观察记录。`manifest.json` 中的 `computed` 表示计算完成，**不等于已经写入数据库、通过独立验收或能够在网页查询**。
+[完整指标字典、截止时间和明细查询](analytics/CLASS_REVIEWS.md) · [班级快照抽取](analytics/class_review_source.py) · [发布前校验](analytics/class_review_validation.py)
 
-### 9.3 抽取与发布限制
+## 复核与排障
 
-当前命令行入口不是任意数据源导入工具：
-
-- 抽取入口限制本地隔离数据库 `scholarhub_l4_s02_20261020` 和虚构主体 3、4。
-- 发布入口同样限定已确认的本地隔离库。
-- 发布输入准备需要作业位于受控登记表、具备匹配的验收记录及质量信息。
-- 合成多主体规模数据不应冒充某个真实用户的已发布业务批次。
-
-因此，**新环境只启动 Web 或注册账号，并不能自动复现既有离线演示批次**。复现实验需要对应数据、快照、索引、独立答案及隔离环境。若扩展到真实业务账号，应另行设计数据授权、数据类别、调度和发布流程，不能简单删除目标校验。
-
-## 十、验证方法与答辩展示
-
-### 10.1 分层验证
-
-建议从以下层次核验分析链路：
-
-1. **输入层**：确认快照版本、窗口、主体、表结构和数据类别。
-2. **质量层**：检查原始行数对账、重复与异常数据、关系链和空值语义。
-3. **计算层**：将 Spark 输出与独立核算答案逐项比较，而不是只检查作业退出。
-4. **发布层**：检查日汇总、总体指标、比例、幂等和失败不可见性。
-5. **展示层**：在浏览器核对批次、图表、无样本状态、日明细与来源信息。
-
-边界场景应包含无任务、取消任务、未知时长与已知零时长、首次通过、多次修订、尚未反馈、伪造来源声明及未来事件。
-
-### 10.2 常用检查命令
-
-在 `backend` 目录执行分析相关定向测试：
-
-```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -p "test_analytics.py" -v
-.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -p "test_practice_analytics.py" -v
-```
-
-完整后端回归需要先按第八节配置 `DATABASE_URL` 和 `JWT_SECRET`。注册参数校验用例会先初始化数据库会话，缺少连接配置时会得到 500 响应。
-
-```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -q
-```
-
-在 `frontend` 目录执行：
-
-```powershell
-pnpm typecheck
-pnpm build
-```
-
-Windows 若缺少 `Asia/Shanghai` 时区数据，需要先准备 IANA 时区数据或将 `PYTHONTZPATH` 指向已有 `zoneinfo` 目录。不同检查的依赖不同，API 测试通过不能替代真实 Spark、MySQL 集成和浏览器检查。
-
-### 10.3 浏览器回归与验证范围
-
-在项目根目录执行以下命令。先启动前端，并让 Node.js 能加载已有的 Playwright 和 Chromium。脚本默认访问 `http://127.0.0.1:4197`，可通过 `SCHOLARHUB_FRONTEND_URL` 指定实际地址，通过 `SCHOLARHUB_BROWSER_PATH` 指定本机 Chromium 或 Edge 可执行文件。实践脚本还会使用 `backend/.venv/Scripts/python.exe` 读取项目题库。
-
-```powershell
-$env:SCHOLARHUB_FRONTEND_URL = 'http://127.0.0.1:5173'
-node frontend/scripts/verify-s09-ui.cjs mock --python
-node frontend/scripts/verify-p20-ai-ui.cjs
-node frontend/scripts/verify-audit-regressions.cjs
-```
-
-| 验证层 | 本次核对结果与范围 |
+| 要复核的内容 | 入口与预期 |
 | --- | --- |
-| 后端 | 从待发布源码运行 376 项单元测试，全部通过。测试进程配置了 `DATABASE_URL`、临时 `JWT_SECRET` 和时区数据 |
-| 前端 | `pnpm run build` 完成 Vue 类型检查和生产构建。Pyodide 等资源会触发大分块提示 |
-| 浏览器 | 使用模拟业务数据和 AI 响应，实际执行两道题的 Python 代码，覆盖停止运行、样例核对、提交、本人审阅、历史回看、资料冲突和旧链接跳转 |
-| 接口与数据库 | FastAPI 使用测试身份和 MySQL 连接级临时表，核对两题提交、跨账号隔离、分析批次发布与重复发布。临时表不含外键 |
-| 离线分析 | 对受控样例核对分题汇总与页面结果，覆盖没有分题字段的历史批次。样例不代表真实教学效果 |
+| 前端类型与打包 | 在 `frontend` 运行 `pnpm run build`，依次执行 vue-tsc 和 Vite |
+| 双语言镜像 | 在 Ubuntu 的 `backend` 运行 `python3 -m tests.verify_judge_images`，验证五题的正确解、错误解与资源限制 |
+| 任务恢复与旧版兼容 | 按[隔离判题验收](backend/judge/README.md#4-最小验收和取数)使用获授权的本机测试实例，创建临时库和受限账号 |
+| Spark 计算、权限和失败保护 | 按[班级隔离验收](analytics/CLASS_REVIEWS.md#隔离验收)运行测试。使用一条脱敏容器记录和构造样本，检查旧批次、错误发布、权限与指标 |
 
-### 10.4 答辩展示主线
-
-建议按一次实践从提交到分析的顺序展示。
-
-1. **场景与数据**：展示项目任务、成果版本和反馈如何形成可关联的过程数据。
-2. **固定输入**：说明快照事务、分析窗口、UTC 与业务日期、数据类别。
-3. **计算实现**：展示清洗规则、DWD 事实、Spark SQL 与 Parquet 产物。
-4. **质量证据**：展示对账、独立答案、异常拒绝及未知值处理。
-5. **指标解释**：结合真实分子、分母说明修订、确认和反馈等待。
-6. **页面展示**：选择对应已发布批次，核对趋势、分布、日明细及来源信息。
-7. **边界与展望**：说明单机实验规模、非因果结论和受控发布限制。
-
-## 十一、安全、隐私与发布说明
-
-- 不应提交本地 `.env`、数据库凭据、JWT 密钥、模型 API Key、数据库备份或真实学生个人信息。
-- 示例数据、受控演示数据和合成数据必须明确标注，不用于声称真实教学效果。
-- Spark 输入按字段白名单抽取，仍需在发布前核对样例、日志、截图和实验产物是否含敏感内容。
-- 受控脚本限制是数据安全边界，不应通过改参数或删校验绕过。
-- 发布结果按用户归属隔离；未完成或失败批次不应作为可见分析结果。
-- 对公网部署还需单独完成 HTTPS、访问控制、密钥管理、日志脱敏、备份与监控等工作；本地启动成功不等于已具备生产上线条件。
-
-## 十二、局限与后续方向
-
-| 当前边界 | 后续可扩展方向，非已完成功能承诺 |
+| 现象 | 优先检查 |
 | --- | --- |
-| Spark 使用 `local[2]`，面向单机实验 | 在真实规模数据和资源评估后适配集群执行与分区策略 |
-| 完整窗口快照、手动离线流程 | 引入受控调度、增量水位和自动化批次管理 |
-| 抽取与发布依赖固定隔离实验契约 | 设计多用户业务授权与通用数据源登记机制 |
-| 过程记录存在缺失与覆盖差异 | 建立更完整的数据字典、质量监控和采集规范 |
-| 当前快照不能还原所有历史状态变化 | 在有明确需求时引入状态事件与历史事实建模 |
-| 指标描述相关过程，不证明教学因果效果 | 在伦理和授权前提下设计对照研究、长期观察与混杂因素控制 |
+| 一键启动中断 | 查看 `%LOCALAPPDATA%\ScholarHub\startup`，核对 MySQL 服务名、虚拟环境、前端依赖以及 8000、5173 端口的服务归属 |
+| 网页能访问，WSL 检查失败 | 用 `wsl.exe -l -v` 核对发行版，检查上面的 Java 与 PySpark 命令。只看业务网页可以加 `-SkipWsl` |
+| 已交版但没有判题结果 | 确认属于五道适配题、提交时已开启登记、FastAPI 已重启。排队时查看 Docker Server、镜像和判题进程状态 |
+| 教师看不到班级数据 | 核对任教关系、登录会话、班级编号、批次截止时刻和发布结果。只有保存草稿不会产生正式提交 |
+| 图表与刚刚的操作不一致 | 查看批次和筛选条件，核对是否已重新抽取、计算和发布。旧批次缺少新增指标时只展示原有数据 |
 
-本毕业设计的核心价值在于，将高校项目实践过程转化为一条**有数据来源、有清洗规则、有分层计算、有统计口径、有质量对账、有可视结果、有追溯证据**的数据分析链路，体现大数据专业中数据采集、处理、治理、分析与可视化的综合实践能力。
+### 源码导航
+
+| 方向 | 入口 |
+| --- | --- |
+| 页面与实践工作台 | [Vue 页面](frontend/src/views/) · [工作台](frontend/src/views/PracticeWorkbenchView.vue) · [班级分析](frontend/src/views/ClassReviewMetricsView.vue) |
+| 教学业务 | [练习](backend/app/services/practice.py) · [教学班](backend/app/services/teaching.py) · [作业提交](backend/app/services/submission.py) |
+| 判题与隔离 | [任务读写](backend/app/repositories/judge.py) · [进程入口](backend/judge/worker.py) · [容器限制](backend/judge/sandbox.py) |
+| 离线分析 | [班级作业入口](analytics/class_reviews.py) · [个人学习 SQL](analytics/learning_process.sql) · [个人实践 SQL](analytics/practice_process.sql) |
+| 部署与结构 | [Windows 启动器](scripts/Start-ScholarHub.ps1) · [新装结构](backend/schema.sql) · [增量迁移](backend/migrations/) |
+
+请保留 `开发相关文档/阶段报告/AI大数据改造/V2` 目录。个人离线分析与部分测试会读取其中的受控样例和索引。本地整理的项目介绍、任务书、开题报告、答辩稿和 PPT 另存于 `资料文档`，运行公开仓库无需这些个人材料。

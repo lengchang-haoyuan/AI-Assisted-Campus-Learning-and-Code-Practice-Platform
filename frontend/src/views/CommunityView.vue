@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ongoingPractice } from '@/api/practice'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,6 +11,11 @@ import NumberRoller from '@/components/NumberRoller.vue'
 import { useCommunityStore } from '@/stores/community'
 import type { CommunityProjectResponse } from '@/types/community'
 
+const ongoing = ref<Awaited<ReturnType<typeof ongoingPractice>>>([])
+onMounted(async () => {
+  try { ongoing.value = await ongoingPractice() }
+  catch { /* 进度标签加载失败时，开始按钮仍由服务端恢复未结束的会话。 */ }
+})
 const route = useRoute()
 const router = useRouter()
 const communityStore = useCommunityStore()
@@ -121,6 +127,7 @@ onMounted(() => {
         v-for="project in communityStore.projectPage.items"
         :key="project.id"
         :project="project"
+        :ongoing="ongoing.some(item => item.template_id === project.practice_template_id)"
         :action-disabled="communityStore.actionLoading"
         @like="toggleLike"
         @favorite="toggleFavorite"

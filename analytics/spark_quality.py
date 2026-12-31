@@ -123,7 +123,7 @@ def relationship_errors(spark, owner):
     add("daily_tasks", "SELECT t.id FROM v_daily_tasks t JOIN v_projects p ON t.project_id=p.id WHERE t.user_id<>p.owner_id", "owner_mismatch")
     add("learning_records", "SELECT r.id FROM v_learning_records r JOIN v_daily_tasks t ON r.task_id=t.id WHERE r.user_id<>t.user_id", "owner_mismatch")
     add("submissions", """SELECT s.id FROM v_submissions s JOIN v_class_memberships m ON s.student_membership_id=m.id
-        JOIN v_teaching_assignments a ON a.id=s.assignment_id WHERE m.class_id<>s.class_id OR a.class_id<>s.class_id OR m.member_role<>'student'""", "class_mismatch")
+        JOIN v_teaching_assignments a ON a.id=s.assignment_id WHERE m.class_id<>s.class_id OR a.class_id<>s.class_id""", "class_mismatch")
     add("submission_versions", """SELECT v.id FROM v_submission_versions v JOIN v_submissions s ON v.submission_id=s.id
         JOIN v_class_memberships cm ON cm.id=s.student_membership_id JOIN v_campus_memberships cp ON cp.id=cm.campus_membership_id
         JOIN v_projects p ON p.id=v.source_project_id WHERE cp.user_id<>p.owner_id""", "owner_mismatch")
@@ -136,8 +136,9 @@ def relationship_errors(spark, owner):
     add("feedback", """SELECT f.id FROM v_feedback f LEFT JOIN v_submission_versions v ON f.submission_id=v.submission_id AND f.version_number=v.version_number
         JOIN v_submissions s ON s.id=f.submission_id JOIN v_class_memberships tm ON tm.id=f.teacher_membership_id
         JOIN v_class_memberships sm ON sm.id=s.student_membership_id JOIN v_campus_memberships cp ON cp.id=sm.campus_membership_id
+        JOIN v_campus_memberships reviewer ON reviewer.id=tm.campus_membership_id
         LEFT JOIN v_learning_records lr ON lr.id=f.learning_record_id
-        WHERE v.id IS NULL OR tm.member_role<>'teacher' OR tm.class_id<>s.class_id OR f.class_id<>s.class_id
+        WHERE v.id IS NULL OR reviewer.user_id=cp.user_id OR tm.class_id<>s.class_id OR f.class_id<>s.class_id
         OR (f.learning_record_id IS NOT NULL AND (f.decision<>'accept' OR lr.user_id<>cp.user_id))
         OR f.created_at<v.submitted_at OR v.reviewed_at IS NULL OR v.reviewed_at<>f.created_at
         OR (f.decision='accept' AND v.status<>'accepted') OR (f.decision='return' AND v.status<>'returned')""", "feedback_relation_mismatch")

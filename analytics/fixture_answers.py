@@ -83,8 +83,12 @@ def validate_relations(tables):
             raise ValueError("duplicate_feedback_key")
         feedbacks[key] = f
         v, head = versions[key], ref("submissions", f["submission_id"])
+        # 成员可以转岗，历史提交人和评阅人由当时记录的成员外键确定。
         teacher = ref("class_memberships", f["teacher_membership_id"])
-        same(teacher["member_role"], "teacher")
+        student = ref("class_memberships", head["student_membership_id"])
+        student_user_id = ref("campus_memberships", student["campus_membership_id"])["user_id"]
+        if ref("campus_memberships", teacher["campus_membership_id"])["user_id"] == student_user_id:
+            raise ValueError("relation_mismatch")
         same(teacher["class_id"], head["class_id"])
         same(f["class_id"], head["class_id"])
         same(v["status"], "accepted" if f["decision"] == "accept" else "returned")
@@ -95,12 +99,10 @@ def validate_relations(tables):
         if f["learning_record_id"] is not None:
             same(f["decision"], "accept")
             lr = ref("learning_records", f["learning_record_id"])
-            student = ref("class_memberships", head["student_membership_id"])
-            same(lr["user_id"], ref("campus_memberships", student["campus_membership_id"])["user_id"])
+            same(lr["user_id"], student_user_id)
     for head in tables["submissions"]:
         student = ref("class_memberships", head["student_membership_id"])
         same(student["class_id"], head["class_id"])
-        same(student["member_role"], "student")
         same(ref("teaching_assignments", head["assignment_id"])["class_id"], head["class_id"])
         ref("teaching_classes", head["class_id"])
         owner = ref("campus_memberships", student["campus_membership_id"])["user_id"]

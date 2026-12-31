@@ -1,5 +1,6 @@
 from datetime import datetime
 import re
+from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -104,11 +105,33 @@ class FeedbackResponse(BaseModel):
 
 
 class SubmittedPractice(BaseModel):
+    language: Literal["python", "java"] | None = None
+    attempt_no: int | None = None
     template_id: str
     template_version: str
     task: str
     signature: str
     code: str
+
+
+class PublicFailure(BaseModel):
+    test_id: str = Field(pattern=r"^P[0-9]+$")
+    result: str
+    actual: str | None = None
+    expected: str
+
+
+class JudgeSummary(BaseModel):
+    run_id: int
+    status: Literal["pending", "running", "completed", "failed"]
+    exit_type: str | None
+    queue_ms: int | None
+    compile_ms: int | None
+    elapsed_ms: int | None
+    passed: int | None = None
+    total: int | None = None
+    diagnostic: str | None = None
+    public_failures: list[PublicFailure] = Field(default_factory=list)
 
 
 class SubmissionVersionResponse(BaseModel):
@@ -118,6 +141,7 @@ class SubmissionVersionResponse(BaseModel):
     version_number: int
     summary: str
     practice_snapshot: SubmittedPractice | None = None
+    judge: JudgeSummary | None = None
     repository_url: str | None
     repository_ref: str | None
     source_project_title: str | None

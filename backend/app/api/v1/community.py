@@ -83,6 +83,7 @@ def request_publication(
             expected_project_updated_at=payload.expected_project_updated_at,
             kind=payload.kind,
             tag_names=payload.tags,
+            public_description=payload.public_description,
             attribution=payload.attribution,
             source_license_statement=payload.source_license_statement,
             ai_assistance_statement=payload.ai_assistance_statement,

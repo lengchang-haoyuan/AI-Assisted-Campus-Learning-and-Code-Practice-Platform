@@ -21,7 +21,7 @@ from app.models.teaching import (
     TeachingClassStatus,
 )
 from app.models.user import User
-from app.practice.templates import ACTIVE_TEMPLATES, TEMPLATE_VERSION, get_template
+from app.practice.templates import ACTIVE_TEMPLATES, EXERCISES, EXERCISE_IDS, TEMPLATE_VERSION, get_template
 from app.repositories.teaching import TeachingRepository
 from app.services.auth import UserIdentity
 
@@ -374,16 +374,66 @@ class TeachingService:
         batch = self._review_batch(current_user, class_id)
         if batch is None:
             return None
-        ids = {row["assignment_id"] for row in batch.metrics if row["assignment_id"] is not None}
-        return {"job_id": batch.job_id, "source_cutoff": batch.source_cutoff,
-                "assignments": self._repository.review_titles(class_id, ids), "metrics": batch.metrics}
+        data = batch.metrics
+        evolution = data.get("evolution") if isinstance(data, dict) else None
+        metrics = data["metrics"] if evolution else data
+        scopes = evolution["versions"] if evolution else metrics
+        ids = {row["assignment_id"] for row in scopes if row["assignment_id"] is not None}
+        knowledge = {key: title for task in EXERCISES for key, title in task.get("knowledge", {}).items()}
+        return {"job_id": batch.job_id, "source_cutoff": batch.source_cutoff, "evolution": evolution,
+                "assignments": self._repository.review_titles(class_id, ids), "metrics": metrics,
+                "knowledge": knowledge if evolution else {}}
+
+    @staticmethod
+    def _review_rows(data, kind, *, assignment_id=None, version_number=None, issue=None,
+                     knowledge_id=None, outcome=None):
+        index = data["details"]
+        versions = {v["version_id"]: v for v in index["versions"]}
+        for item in index[kind]:
+            version = versions[item["version_id"]]
+            if assignment_id is not None and version["assignment_id"] != assignment_id:
+                continue
+            if version_number is not None and version["version_number"] != version_number:
+                continue
+            if issue is not None and item.get("issue") != issue:
+                continue
+            if knowledge_id is not None and item.get("knowledge_id") != knowledge_id:
+                continue
+            if outcome is not None and item.get("outcome", item.get("judge_state")) != outcome:
+                continue
+            yield item, version, versions.get(item.get("failed_id")), versions.get(item.get("next_id"))
+
+    def review_details(self, current_user: UserIdentity, class_id: int, job_id: str,
+                       kind: str, page: int, **filters):
+        batch = self._review_batch(current_user, class_id, job_id)
+        if batch is None or not isinstance(batch.metrics, dict):
+            raise ResourceNotFoundError("该批次没有演变明细")
+        items, total = [], 0
+        for item, version, previous, following in self._review_rows(batch.metrics, kind, **filters):
+            if (page - 1) * 20 <= total < page * 20:
+                test_id = item.get("test_id", "")
+                items.append(dict(version=version, previous=previous, following=following,
+                                  issue=item.get("issue"), knowledge_id=item.get("knowledge_id"),
+                                  outcome=item.get("outcome"), test_id=test_id if test_id.startswith("P") else None))
+            total += 1
+        return dict(job_id=job_id, page=page, total=total, items=items)
 
     def review_examples(self, current_user: UserIdentity, class_id: int,
                         job_id: str, metric: int, page: int):
         batch = self._review_batch(current_user, class_id, job_id)
-        if batch is None or metric >= len(batch.metrics):
+        if batch is None:
             raise ResourceNotFoundError("该批次或分类不存在")
-        ids = batch.metrics[metric]["feedback_ids"]
+        data = batch.metrics
+        metrics = data["metrics"] if isinstance(data, dict) else data
+        if metric >= len(metrics):
+            raise ResourceNotFoundError("该批次或分类不存在")
+        row = metrics[metric]
+        if isinstance(data, list):
+            ids = row["feedback_ids"]
+        else:
+            matches = self._review_rows(data, "issues", assignment_id=row["assignment_id"],
+                                        version_number=row["version_number"], issue=row["issue"])
+            ids = [item["feedback_id"] for item, *_ in matches]
         return self._repository.review_examples(class_id, ids[(page - 1) * 20:page * 20])
 
     def members(
@@ -556,11 +606,13 @@ class TeachingService:
                 raise PermissionDeniedError("只有本班有效教师可以创建任务")
             if practice_template_id is not None:
                 key = (practice_template_id, TEMPLATE_VERSION)
-                if source_project_id is not None or key not in ACTIVE_TEMPLATES or not practice_template_id.startswith("py-"):
+                if source_project_id is not None or key not in ACTIVE_TEMPLATES or practice_template_id not in EXERCISE_IDS:
                     raise InputError("请单独选择项目库中的标准练习")
                 task = get_template(*key)
                 title = task["title"]
                 instructions = f'{task["task"]}\n实现函数 {task["function_signature"]}'
+                if "java_signature" in task:
+                    instructions += f'（Python）或 {task["java_signature"]}（Java）'
                 project_id = None
                 snapshot = {
                     "practice_template_id": practice_template_id, "template_version": key[1],

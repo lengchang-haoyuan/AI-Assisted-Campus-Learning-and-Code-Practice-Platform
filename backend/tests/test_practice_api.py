@@ -10,6 +10,7 @@ from app.api.deps import get_current_user, get_db_session
 from app.api.practice_deps import get_practice_service
 from app.main import create_app
 from app.services.auth import UserIdentity
+from app.practice.judge_cases import judge_cases
 from app.practice.templates import EXERCISES, published_exercise_id
 from app.models.enums import ProjectStatus
 from tests.test_api_foundation import request
@@ -101,6 +102,66 @@ class PracticeAPITests(unittest.TestCase):
             intro = task["task"] + "\n\n练习要点：自行核对返回值"
             self.assertEqual(published_exercise_id(task["name"], intro), task["id"])
             self.assertIsNone(published_exercise_id(task["name"], "另一道题"))
+
+    def test_shared_cases_and_public_boundary(self):
+        catalog = request(self.app, "GET", "/api/v1/practice-templates").json()
+        adapted = {t["template_id"]: t for t in catalog if "languages" in t}
+        self.assertEqual(set(adapted), {"py-leap", "py-mask", "py-normalize", "py-below", "py-trim-total"})
+        self.assertEqual(len(EXERCISES), 60)
+        for template_id, task in adapted.items():
+            self.assertEqual(set(task["languages"]), {"python", "java"})
+            cases = judge_cases(template_id, task["template_version"], task["test_set_version"])
+            self.assertEqual(len(cases), len({c["test_id"] for c in cases}))
+            visible = task["public_output_vectors"]
+            self.assertEqual([c["test_id"] for c in visible], ["P01", "P02", "P03"])
+            for case in cases:
+                self.assertIn(case["knowledge_id"], task["knowledge"])
+                if case["visibility"] == "hidden":
+                    self.assertNotIn(case["args"], [v["args"] for v in visible])
+                    self.assertNotIn(case["test_id"], str(task))
+                    continue
+                sample = next(v for v in visible if v["test_id"] == case["test_id"])
+                for key in ("args", "expected", "knowledge_id", "visibility"):
+                    self.assertEqual(sample[key], case[key])
+                for lang, field in (("python", "call"), ("java", "java_call")):
+                    self.assertTrue(sample[field].startswith(task["languages"][lang]["entrypoint"] + "("))
+            self.assertEqual(self.create_session(template_id=template_id)["template"], task)
+
+        trim = adapted["py-trim-total"]["public_output_vectors"][0]
+        self.assertEqual((trim["test_id"], trim["args"], trim["expected"]), ("P01", [[6, 8, 8, 3]], 14))
+        self.assertEqual(trim["java_call"], "Solution.trimTotal(new int[]{6, 8, 8, 3})")
+        self.assertEqual(trim["call"], "trim_total([6, 8, 8, 3])")
+        # 反例：误删全部最高分，再只扣一次最低分。
+        scores = trim["args"][0]
+        wrong = sum(x for x in scores if x != max(scores)) - min(scores)
+        self.assertEqual(wrong, 6)
+        self.assertNotEqual(wrong, trim["expected"])
+        below = adapted["py-below"]["public_output_vectors"]
+        self.assertEqual(trim["knowledge_id"], "duplicates")
+        self.assertEqual(below[0]["knowledge_id"], trim["knowledge_id"])
+        self.assertNotEqual(below[1]["knowledge_id"], trim["knowledge_id"])
+
+    def test_attempt_language_is_scoped_to_template(self):
+        from tests.test_practice_submission import build_submission_service
+
+        self.service, self.repo, self.provider = build_submission_service()
+        legacy = self.create_session(template_id="py-add")
+        url = f"/api/v1/practice-sessions/{legacy['id']}/attempts"
+        payload = dict(expected_revision=legacy["revision"], step_key="implement", request_key=str(uuid4()),
+                       code="def add(a, b): pass", declared_output={})
+        self.assertEqual(request(self.app, "POST", url, body={**payload, "language": "java"}).status_code, 422)
+        saved = request(self.app, "POST", url, body=payload)
+        self.assertEqual(saved.status_code, 201)
+        self.assertEqual(saved.json()["current_attempt"]["language"], "python")
+
+        task = self.create_session(template_id="py-leap")
+        payload.update(request_key=str(uuid4()), language="java", code=task["template"]["languages"]["java"]["starter_code"])
+        response = request(self.app, "POST", f"/api/v1/practice-sessions/{task['id']}/attempts", body=payload)
+        self.assertEqual(response.status_code, 201)
+        item = response.json()
+        self.assertEqual(item["current_attempt"]["language"], "java")
+        self.assertEqual(self.action(item, "review", attempt_id=item["current_attempt"]["id"]).status_code, 409)
+        self.assertEqual(self.provider.requests, [])
 
     def test_catalog_and_versioned_session(self):
         catalog = request(self.app, "GET", "/api/v1/practice-templates").json()

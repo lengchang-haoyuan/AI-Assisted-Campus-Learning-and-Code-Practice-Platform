@@ -26,13 +26,22 @@ const detailError = ref('')
 
 const versions = computed(() => {
   const numbers = new Set<number>()
-  for (const row of batch.value?.metrics ?? []) {
+  for (const row of batch.value?.evolution?.versions ?? batch.value?.metrics ?? []) {
     if (row.assignment_id === assignment.value && row.version_number) numbers.add(row.version_number)
   }
   return [...numbers].sort((a, b) => a - b)
 })
+function inScope(row: { assignment_id: number | null; version_number: number | null }) {
+  return row.assignment_id === assignment.value && row.version_number === version.value
+}
 const rows = computed(() => batch.value?.metrics.map((row, index) => ({ ...row, index }))
-  .filter(row => row.assignment_id === assignment.value && row.version_number === version.value) ?? [])
+  .filter(inScope) ?? [])
+const totals = computed(() => batch.value?.evolution?.versions.find(inScope))
+const points = computed(() => batch.value?.evolution?.points.filter(inScope) ?? [])
+const transfers = computed(() => batch.value?.evolution?.transfers.filter(inScope) ?? [])
+function rate(value: number | null | undefined) {
+  return value == null ? '暂无样本' : (value * 100).toFixed(1) + '%'
+}
 const peopleChart = computed(() => ({
   aria: { enabled: true },
   tooltip: { trigger: 'axis', renderMode: 'richText' },
@@ -99,7 +108,7 @@ onMounted(load)
     <section class="work-sheet distribution">
       <header class="work-heading">
         <h1>退回问题分布</h1>
-        <small v-if="batch">批次 {{ batch.job_id }} · 截止 {{ new Date(batch.source_cutoff).toLocaleString('zh-CN') }}</small>
+        <small v-if="batch">批次 {{ batch.job_id }} · 截止 {{ new Date(batch.source_cutoff).toLocaleString('zh-CN') }} {{ batch.evolution?.metric_version }}</small>
       </header>
       <p v-if="loading" class="work-empty" role="status">正在读取班级统计…</p>
       <div v-else-if="error" class="inline-alert is-error" role="alert">{{ error }}<button type="button" @click="load">重试</button></div>
@@ -113,13 +122,16 @@ onMounted(load)
               <option v-for="(title, id) in batch.assignments" :key="id" :value="Number(id)">{{ title }} · #{{ id }}</option>
             </select>
           </label>
-          <label v-if="assignment" class="field">提交版本
+          <label v-if="assignment || batch.evolution" class="field">{{ batch.evolution ? '起始版本' : '提交版本' }}
             <select v-model="version" aria-label="提交版本" :disabled="pending" @change="selected = null">
-              <option :value="null">所有版本</option>
-              <option v-for="number in versions" :key="number" :value="number">V{{ number }}</option>
+              <option :value="null">{{ batch.evolution ? '全部相邻版本' : '所有版本' }}</option>
+              <option v-for="number in versions" :key="number" :value="number">V{{ number }}{{ batch.evolution ? ' → V' + (number + 1) : '' }}</option>
             </select>
           </label>
         </div>
+        <p v-if="totals" class="work-muted">
+          {{ totals.submissions }} 份作业 · {{ totals.versions }} 个正式版本 · 关联 {{ totals.linked_saves }} 份不同的保存记录 · {{ totals.runs }} 次已结束运行
+        </p>
         <div v-if="rows.length">
           <div class="problem-charts">
             <section>
@@ -144,6 +156,10 @@ onMounted(load)
               <span><small>重交中位数</small>{{ duration(row.median_seconds) }}</span>
               <span><small>未重交</small>{{ row.outstanding }} 份</span>
             </button>
+            <div v-if="batch.evolution" class="destinations">
+              <p>下一版 · 通过 {{ row.accepted }}，同类仍在 {{ row.same_issue }}，仅其他问题 {{ row.other_only }}，待评 {{ row.pending }}，未交 {{ row.outstanding }}，无法判定 {{ row.unknown }}</p>
+              <p>可判定 {{ row.comparable }} {{ version ? '份' : '次' }} · 同类重复率 {{ rate(row.repeat_rate) }} · 下一版通过率 {{ rate(row.accepted_rate) }} · 原标签未再出现率 {{ rate(row.unmarked_rate) }}</p>
+            </div>
             <section v-if="selected === row.index" class="examples" :aria-label="labels[row.issue] + '反馈'">
               <p v-if="pending" role="status">正在读取反馈…</p>
               <div v-else-if="detailError" class="inline-alert is-error" role="alert">{{ detailError }}<button type="button" @click="showExamples(row.index, page)">重试</button></div>
@@ -166,6 +182,32 @@ onMounted(load)
         </div>
         <p v-else class="work-empty">截至本批次，所选范围没有退回记录。</p>
         <p class="work-muted note">按类别去重统计学生，多选会分别计入。连续两版按同一份作业相邻两版出现相同问题计，归入后一版。重交耗时从退回算到下一版提交，未重交不计入中位数。旧反馈未分类，无法判断是否重复。</p>
+        <template v-if="totals">
+          <p class="work-muted note">选 V1 查看首版到第二版的作业份数。全部相邻版本按退回事件计。三项比例只计下一版已通过、同类仍在或仅其他问题的记录。未再标记不能证明已掌握。</p>
+          <h2 class="note">正式判题变化</h2>
+          <p class="work-muted">有逐点结果 {{ totals.scored }} 版，未判 {{ totals.unjudged }} 版，编译失败 {{ totals.compile_error }} 版，平台异常 {{ totals.platform_error }} 版，结果不可比 {{ totals.incomparable }} 版。相邻关系不可比 {{ totals.incomparable_pairs }} 对。</p>
+          <div v-if="points.length" class="point-scroll">
+            <table>
+              <thead><tr><th>知识点</th><th>失败转通过</th><th>仍失败</th><th>通过转失败</th><th>持续通过</th><th>不可比</th><th>修复率</th></tr></thead>
+              <tbody>
+                <tr v-for="point in points" :key="point.knowledge_id">
+                  <th>{{ batch.knowledge?.[point.knowledge_id] ?? point.knowledge_id }}</th>
+                  <td>{{ point.fixed }}</td><td>{{ point.still_failed }}</td><td>{{ point.regressed }}</td>
+                  <td>{{ point.kept_pass }}</td><td>{{ point.incomparable }}</td>
+                  <td>{{ rate(point.fix_rate) }}<small v-if="point.failed_pairs">（{{ point.fixed }}/{{ point.failed_pairs }}）</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="work-muted note">测试点变化暂无样本</p>
+          <h2 class="note">修复后的跨题表现</h2>
+          <p v-for="item in transfers" :key="item.knowledge_id" class="destinations">
+            <strong>{{ batch.knowledge?.[item.knowledge_id] ?? item.knowledge_id }}</strong>
+            · 修复 {{ item.repairs }} 次 · 再次失败 {{ item.failed_again }} 次 · 通过 {{ item.passed }} 次 · 无后续证据 {{ item.no_followup }} 次 · 复现率 {{ rate(item.recurrence_rate) }}
+          </p>
+          <p v-if="!transfers.length" class="work-muted">跨题表现暂无样本</p>
+          <p class="work-muted note">按修复所在版本归组，观察至批次截止，只取同一学生在另一题、同语言、同知识点的首次可比表现。无后续证据不进入分母。</p>
+        </template>
       </template>
     </section>
   </div>
@@ -190,6 +232,11 @@ button.metric-row:hover, button.metric-row[aria-expanded="true"], .examples { ba
 .examples a:hover strong { text-decoration: underline; }
 .examples p { white-space: pre-wrap; margin-top: 6px; line-height: 1.75; }
 .distribution .note { margin-top: 20px; line-height: 1.8; }
+.destinations { padding: 8px 10px 14px; line-height: 1.8; font-size: 14px; }
+.point-scroll { overflow-x: auto; margin-top: 12px; }
+.point-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.point-scroll :is(th, td) { padding: 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; }
+.point-scroll th:first-child { text-align: left; }
 @media (max-width: 800px) {
   .columns { display: none; }
   .problem-charts { grid-template-columns: minmax(0, 1fr); gap: 16px; }

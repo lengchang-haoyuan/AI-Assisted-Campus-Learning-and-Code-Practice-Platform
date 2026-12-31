@@ -109,7 +109,8 @@ interface OfflineBatchDetailFields {
 }
 
 export type PracticeCriterionId = 'C01' | 'C02' | 'C03' | 'C04' | 'C05' | 'C06'
-export type PracticeIssueType = 'missing_header_validation' | 'row_validation' | 'csv_quoting'
+export type PracticeIssueType = 'signature_error' | 'input_error' | 'boundary_error' | 'logic_error' | 'return_error'
+  | 'missing_header_validation' | 'row_validation' | 'csv_quoting'
   | 'counting' | 'zero_as_missing' | 'unknown_as_known' | 'sum_error' | 'empty_result_contract' | 'external_io'
 
 export interface OfflineAdviceReference {

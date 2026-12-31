@@ -34,6 +34,7 @@ class Settings(BaseSettings):
         repr=False,
     )
     database_url: str | None = Field(default=None, repr=False)
+    judge_enabled: bool = False
 
     @field_validator("database_url", mode="before")
     @classmethod

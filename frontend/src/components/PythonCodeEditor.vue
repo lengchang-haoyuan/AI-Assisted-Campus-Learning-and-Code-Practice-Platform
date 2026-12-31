@@ -3,12 +3,14 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { python } from '@codemirror/lang-python'
+import { java } from '@codemirror/lang-java'
+import type { PracticeLanguage } from '@/types/practice'
 import { bracketMatching, defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
 
 const code = defineModel<string>({ required: true })
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; language?: PracticeLanguage }>()
 const emit = defineEmits<{ run: [] }>()
 const host = ref<HTMLDivElement>()
 const permissions = new Compartment()
@@ -27,15 +29,15 @@ onMounted(() => {
       EditorView.contentAttributes.of({
         'aria-label': '函数代码 · 最多 12000 字符',
         'aria-multiline': 'true',
-        'aria-keyshortcuts': 'Control+Enter Meta+Enter',
+        ...(props.language === 'java' ? {} : { 'aria-keyshortcuts': 'Control+Enter Meta+Enter' }),
         spellcheck: 'false',
       }),
-      placeholder('在这里编写 Python 代码'),
+      placeholder(props.language === 'java' ? '在这里编写 Java 代码' : '在这里编写 Python 代码'),
       lineNumbers(),
       highlightActiveLine(),
       highlightActiveLineGutter(),
       history(),
-      python(),
+      props.language === 'java' ? java() : python(),
       syntaxHighlighting(defaultHighlightStyle),
       indentUnit.of('    '),
       EditorState.tabSize.of(4),
@@ -50,7 +52,7 @@ onMounted(() => {
         },
       }),
       keymap.of([
-        { key: 'Mod-Enter', run: () => { emit('run'); return true } },
+        { key: 'Mod-Enter', run: () => { if (props.language !== 'java') emit('run'); return true } },
         ...closeBracketsKeymap,
         ...defaultKeymap,
         ...historyKeymap,

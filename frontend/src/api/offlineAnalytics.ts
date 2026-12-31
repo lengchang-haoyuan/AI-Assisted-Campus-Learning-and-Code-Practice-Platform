@@ -46,6 +46,7 @@ const criterion = (value: unknown): boolean => typeof value === 'string' && /^C0
 const issue = (value: unknown): boolean => typeof value === 'string' && [
   'missing_header_validation', 'row_validation', 'csv_quoting', 'counting', 'zero_as_missing',
   'unknown_as_known', 'sum_error', 'empty_result_contract', 'external_io',
+  'signature_error', 'input_error', 'boundary_error', 'logic_error', 'return_error',
 ].includes(value)
 const instant = (value: unknown): boolean => typeof value === 'string' && Number.isFinite(Date.parse(value))
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0

@@ -1,7 +1,10 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON, CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Integer,
+    PrimaryKeyConstraint, String, Text, UniqueConstraint,
+)
 from sqlalchemy.dialects.mysql import BIGINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -61,7 +64,7 @@ class SubmissionVersion(IdMixin, Base):
     request_key: Mapped[str] = mapped_column(String(64), nullable=False)
     request_payload: Mapped[dict[str, str | int | None]] = mapped_column(JSON, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
-    practice_snapshot: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
+    practice_snapshot: Mapped[dict[str, str | int | None] | None] = mapped_column(JSON(none_as_null=True))
     repository_url: Mapped[str | None] = mapped_column(String(1024))
     repository_ref: Mapped[str | None] = mapped_column(String(100))
     source_project_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), ForeignKey("projects.id", ondelete="SET NULL"))
@@ -75,13 +78,18 @@ class SubmissionVersion(IdMixin, Base):
 class ClassReviewBatch(IdMixin, Base):
     __tablename__ = "class_review_batches"
     __table_args__ = (
+        # 沿用既有 MySQL 表内联主键和唯一索引的实际名称。
+        PrimaryKeyConstraint(name="PRIMARY"),
+        UniqueConstraint("job_id", name="job_id"),
         Index("ix_review_batch_cutoff", "class_id", "source_cutoff", "id"),
         MYSQL_TABLE_OPTIONS,
     )
-    class_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), ForeignKey("teaching_classes.id"))
-    job_id: Mapped[str] = mapped_column(String(64), unique=True)
+    class_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), ForeignKey("teaching_classes.id", name="fk_review_batch_class")
+    )
+    job_id: Mapped[str] = mapped_column(String(64))
     source_cutoff: Mapped[datetime] = mapped_column(UTCDateTime())
-    metrics: Mapped[list[dict]] = mapped_column(JSON)
+    metrics: Mapped[list[dict] | dict] = mapped_column(JSON)
 
 
 class Feedback(IdMixin, Base):

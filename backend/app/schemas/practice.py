@@ -45,6 +45,7 @@ class PracticeAttemptSubmission(BaseModel):
 
     expected_revision: int = Field(ge=1)
     step_key: Literal["implement"]
+    language: Literal["python", "java"] = "python"
     request_key: str = Field(min_length=36, max_length=36)
     code: str = Field(min_length=1, max_length=12000)
     declared_output: dict[str, JsonValue]

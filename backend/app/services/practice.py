@@ -23,7 +23,10 @@ from app.models.practice import PracticeAttempt, PracticeEvent, PracticeSession,
 from app.practice.agent import PRACTICE_CONTEXT_FIELDS, PracticeGuidanceAgent, PracticeGuidanceOutput
 from app.practice.evidence import bind_review, initial_evidence
 from app.practice.review import PracticeReviewResult, PRACTICE_REVIEW_SCHEMA_VERSION
-from app.practice.templates import ACTIVE_TEMPLATES, BY_NAME, TEMPLATE_VERSION, exercise_id, public_template, published_exercise_id
+from app.practice.templates import (
+    ACTIVE_TEMPLATES, BY_NAME, EXERCISE_IDS, TEMPLATE_VERSION, exercise_id,
+    public_template, published_exercise_id,
+)
 from app.repositories.practice import PracticeRepository
 from app.services.ai import raise_ai_application_error
 from app.services.community import CommunityProjectData
@@ -117,7 +120,7 @@ class PracticeService:
     def _new_session(self, project: Project, owner_id: int, context: ProjectContext,
                      payload: dict, request_key: str) -> dict:
         template_id, template_version = payload["template_id"], payload["template_version"]
-        direct = template_id.startswith("py-")
+        direct = template_id in EXERCISE_IDS
         snapshot = context.to_storage()
         snapshot["values"] = context.values.model_dump(mode="json", include=PRACTICE_CONTEXT_FIELDS)
         # 保留版本/来源元数据；被排除的正文值完全不落实践快照。
@@ -148,13 +151,13 @@ class PracticeService:
 
     def submit_attempt(self, owner_id: int, session_id: str, expected_revision: int,
                        step_key: str, request_key: str, code: str,
-                       declared_output: dict, self_statement: bool | None) -> dict:
+                       declared_output: dict, self_statement: bool | None, language: str = "python") -> dict:
         # 直接Service入口也复用边界校验，载荷原文仅存本人私有attempt，不进事件。
         from app.schemas.practice import PracticeAttemptSubmission
         try:
             validated = PracticeAttemptSubmission.model_validate({
                 "expected_revision": expected_revision, "step_key": step_key,
-                "request_key": request_key, "code": code,
+                "request_key": request_key, "code": code, "language": language,
                 "declared_output": declared_output, "self_statement": self_statement})
         except ValidationError as exc:
             raise HTTPException(422, "提交结构、代码或声明输出不符合练习要求") from exc
@@ -162,11 +165,16 @@ class PracticeService:
         project_id = self.repo.get_session_project_id(session_id, owner_id)
         with self.repo.transaction():
             item = self._lock(owner_id, session_id, project_id)
+            if language == "java" and "java" not in public_template(
+                item.template_id, item.template_version
+            ).get("languages", {}):
+                raise HTTPException(422, "当前题目版本仅支持 Python")
             attempts = self.repo.get_attempts_for_update(item.id)
             prior = next((entry for entry in attempts if entry.request_key == request_key), None)
             if prior:
                 binding = (prior.feedback or {}).get("binding", {})
                 if (prior.step_key != step_key or prior.code_text != code
+                    or binding.get("language", "python") != language
                     or json.dumps(prior.declared_output, sort_keys=True, ensure_ascii=False) !=
                        json.dumps(declared_output, sort_keys=True, ensure_ascii=False)
                     or prior.self_statement is not self_statement
@@ -189,7 +197,7 @@ class PracticeService:
                 feedback=initial_evidence(template_id=item.template_id, attempt_id=attempt_id, attempt_no=attempt_no,
                     template_version=item.template_version, context_version=item.context_version,
                     submitted_revision=expected_revision, self_statement=self_statement,
-                    declared_output=declared_output))
+                    declared_output=declared_output, language=language))
             self.repo.add(attempt)
             # 新尝试使依赖旧实现的当前候选待更新，保留理解及历史请求/反馈。
             item.step_outputs = {key: value for key, value in item.step_outputs.items() if key != "implement"}
@@ -248,6 +256,8 @@ class PracticeService:
             if action == "review" and item.current_step_key != "implement":
                 raise HTTPException(422, "静态评审仅用于implement当前尝试")
             self._check_model_action(item, action)
+            if selected and selected.language == "java":
+                raise ConflictError("当前静态建议只支持 Python，Java 代码可保存并交给教师")
             retry_of = None
             effective_action = action
             kind = "practice_review" if action == "review" else "practice_guidance"
@@ -596,7 +606,7 @@ class PracticeService:
     def _attempt_detail(cls, attempt: PracticeAttempt, current: PracticeAttempt | None,
                         item: PracticeSession) -> dict:
         return {"id": attempt.id, "attempt_no": attempt.attempt_no, "step_key": attempt.step_key,
-            "status": attempt.status, "code": attempt.code_text,
+            "status": attempt.status, "code": attempt.code_text, "language": attempt.language,
             "declared_output": deepcopy(attempt.declared_output), "self_statement": attempt.self_statement,
             "feedback": deepcopy(attempt.feedback), "review_schema_version": attempt.review_schema_version,
             "ai_request_id": attempt.ai_request_id, "operation_id": attempt.operation_id,

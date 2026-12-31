@@ -4,12 +4,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 
 import UiIcon from '@/components/UiIcon.vue'
+import JudgeSummary from '@/components/JudgeSummary.vue'
 import { issueLabels } from '@/types/submission'
 import '@/styles/submission-work.css'
 import { getCampusMe } from '@/api/campus'
 import { getApiErrorMessage } from '@/api/errors'
 import { getPracticeSession, launchAssignmentPractice } from '@/api/practice'
-import type { PracticeAttempt } from '@/types/practice'
+import { languageLabel, type PracticeAttempt } from '@/types/practice'
 import { listProjects } from '@/api/projects'
 import { listAssignmentSubmissions, submitAssignment } from '@/api/submissions'
 import {
@@ -123,7 +124,7 @@ async function submitWork(): Promise<void> {
       practice_attempt_id: attached.value?.id,
       request_key: requestKey.value,
       expected_latest_version: ownSubmission.value?.latest_version_number ?? 0,
-      summary: submissionSummary.value.trim() || (attached.value ? `已提交 ${assignment.value.title} 的 Python 实现。` : ''),
+      summary: submissionSummary.value.trim() || (attached.value ? `已提交练习第 ${attached.value.attempt_no} 版代码（${languageLabel(attached.value.language)}）。` : ''),
       repository_url: repositoryUrl.value.trim() || null,
       repository_ref: repositoryRef.value.trim() || null,
       source_project_id: sourceProjectId.value,
@@ -249,6 +250,7 @@ onMounted(() => void loadAssignment())
             <time :datetime="ownSubmission.latest_version.submitted_at">{{ formatDate(ownSubmission.latest_version.submitted_at) }} 提交</time>
           </div>
           <p>{{ ownSubmission.latest_version.summary }}</p>
+          <JudgeSummary v-if="ownSubmission.latest_version.judge" :judge="ownSubmission.latest_version.judge" />
           <aside v-if="ownSubmission.latest_version.feedback">
             <strong>教师意见</strong>
             <div v-if="ownSubmission.latest_version.feedback.decision === 'return'" class="work-tags">
@@ -266,7 +268,7 @@ onMounted(() => void loadAssignment())
         </div>
         <form v-if="canSubmit && (!exerciseId || attached)" class="form-grid submission-form" @submit.prevent="submitWork">
           <div v-if="attached" class="field-span-2">
-            <strong>代码预览 · 练习提交 {{ attached.attempt_no }}</strong>
+            <strong>代码预览 · 练习第 {{ attached.attempt_no }} 版 · {{ languageLabel(attached.language) }}</strong>
             <pre class="work-code" tabindex="0"><code>{{ attached.code }}</code></pre>
           </div>
           <label class="field field-span-2"><span>V{{ (ownSubmission?.latest_version_number ?? 0) + 1 }} 成果说明{{ attached ? '（可选）' : '' }}</span><textarea v-model="submissionSummary" :required="!attached" minlength="1" maxlength="8000" placeholder="说明完成内容、运行方法和已知问题" /></label>

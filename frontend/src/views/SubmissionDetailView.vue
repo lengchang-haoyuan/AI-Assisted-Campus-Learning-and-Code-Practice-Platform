@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { languageLabel } from '@/types/practice'
+import JudgeSummary from '@/components/JudgeSummary.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
@@ -122,12 +124,16 @@ onMounted(async () => {
                 <strong class="work-status" :data-status="version.status">V{{ version.version_number }} · {{ statusLabels[version.status] }}</strong>
                 <time :datetime="version.submitted_at">{{ formatDate(version.submitted_at) }} 提交</time>
               </div>
+              <JudgeSummary v-if="version.judge" :judge="version.judge" />
+              <button v-if="version.judge?.status === 'pending' || version.judge?.status === 'running'"
+                class="text-command" :disabled="loading || saving" @click="loadPage()">刷新判题状态</button>
               <details :open="!index || version.version_number === targetVersion" class="version-copy">
                 <summary v-if="index">查看 V{{ version.version_number }} 提交内容</summary>
                 <summary v-else>{{ version.practice_snapshot ? '项目库原题与提交代码' : '成果说明' }}</summary>
                 <div class="version-text">
                   <div v-if="version.practice_snapshot">
-                    <p v-if="!index">{{ version.practice_snapshot.task }} 实现函数 <code>{{ version.practice_snapshot.signature }}</code></p>
+                    <p v-if="!index">{{ version.practice_snapshot.task }}</p>
+                    <p>{{ languageLabel(version.practice_snapshot.language) }}<span v-if="version.practice_snapshot.attempt_no"> · 练习第 {{ version.practice_snapshot.attempt_no }} 版</span> · <code>{{ version.practice_snapshot.signature }}</code></p>
                     <pre class="work-code" tabindex="0" :aria-label="`V${version.version_number} 提交代码`"><code>{{ version.practice_snapshot.code }}</code></pre>
                   </div>
                   <p>{{ version.summary }}</p>

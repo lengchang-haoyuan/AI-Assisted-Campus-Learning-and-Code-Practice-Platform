@@ -1,4 +1,5 @@
 import type { PageResponse } from './teaching'
+import type { PracticeLanguage } from './practice'
 
 export type SubmissionStatus = 'submitted' | 'returned' | 'accepted'
 export const issueLabels = { logic: '代码逻辑', cleaning: '数据清洗', visualization: '可视化', other: '其他' } as const
@@ -18,8 +19,24 @@ export interface FeedbackResponse {
   created_at: string
 }
 
+export interface JudgeSummary {
+  run_id: number
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  exit_type: 'passed' | 'wrong_answer' | 'runtime_error' | 'compile_error' | 'timeout' | 'resource_limit' | 'platform_error' | null
+  queue_ms: number | null
+  compile_ms: number | null
+  elapsed_ms: number | null
+  passed: number | null
+  total: number | null
+  diagnostic: string | null
+  public_failures: { test_id: string; result: NonNullable<JudgeSummary['exit_type']>; expected: string; actual: string | null }[]
+}
+
 export interface SubmissionVersionResponse {
+  judge: JudgeSummary | null
   practice_snapshot: {
+    language: PracticeLanguage | null
+    attempt_no: number | null
     template_id: string
     template_version: string
     task: string

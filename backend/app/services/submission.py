@@ -24,13 +24,15 @@ from app.models.teaching import (
     TeachingClass,
     TeachingClassStatus,
 )
+from app.practice.templates import public_template
 from app.repositories.submission import SubmissionRepository
 from app.services.auth import UserIdentity
 
 
 class SubmissionService:
-    def __init__(self, repository: SubmissionRepository) -> None:
+    def __init__(self, repository: SubmissionRepository, *, judge_enabled: bool = False) -> None:
         self._repository = repository
+        self._judge_enabled = judge_enabled
 
     def _actor(self, current_user: UserIdentity) -> CampusMembership:
         value = self._repository.campus_membership_for_user(current_user.id)
@@ -91,12 +93,26 @@ class SubmissionService:
             "created_at": value.created_at,
         }
 
+    def _judge_data(self, value: SubmissionVersion) -> dict | None:
+        if not self._judge_enabled or not value.practice_snapshot:
+            return None
+        run = self._repository.latest_judge(value.id)
+        if run is None:
+            return None
+        queue_ms = None
+        if run.started_at and run.queued_at:
+            queue_ms = max(0, int((run.started_at - run.queued_at).total_seconds() * 1000))
+        return {**(run.report or {}), "run_id": run.id, "status": run.status,
+                "exit_type": run.exit_type, "queue_ms": queue_ms,
+                "compile_ms": run.compile_ms, "elapsed_ms": run.elapsed_ms}
+
     def _version_data(self, value: SubmissionVersion) -> dict[str, Any]:
         return {
             "id": value.id,
             "version_number": value.version_number,
             "summary": value.summary,
             "practice_snapshot": value.practice_snapshot,
+            "judge": self._judge_data(value),
             "repository_url": value.repository_url,
             "repository_ref": value.repository_ref,
             "source_project_title": value.source_project_title,
@@ -277,14 +293,19 @@ class SubmissionService:
 
             practice_snapshot = None
             if practice_attempt_id:
-                code = self._repository.practice_code(
+                attempt = self._repository.practice_attempt(
                     current_user.id, practice_attempt_id, template_id, task["template_version"]
                 )
-                if code is None:
+                if attempt is None:
                     raise ResourceNotFoundError("找不到本人在这道题下保存的代码")
+                signature = task["signature"]
+                if attempt.language == "java":
+                    template = public_template(template_id, task["template_version"])
+                    signature = template["languages"]["java"]["signature"]
                 practice_snapshot = {
                     "template_id": template_id, "template_version": task["template_version"],
-                    "task": task["description"], "signature": task["signature"], "code": code,
+                    "task": task["description"], "signature": signature, "code": attempt.code_text,
+                    "attempt_no": attempt.attempt_no, "language": attempt.language,
                 }
             version_number = (submission.latest_version_number or 0) + 1
             version = SubmissionVersion(
@@ -303,6 +324,10 @@ class SubmissionService:
                 revision=1,
             )
             self._repository.add(version)
+            if self._judge_enabled and practice_snapshot and practice_snapshot["language"]:
+                template = public_template(template_id, task["template_version"])
+                if practice_snapshot["language"] in template.get("languages", {}):
+                    self._repository.register_judge(version.id)
             submission.latest_version_number = version_number
             if version_number > 1:
                 submission.revision += 1

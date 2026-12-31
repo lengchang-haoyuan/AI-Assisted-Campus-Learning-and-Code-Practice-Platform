@@ -104,15 +104,109 @@ class ReviewMetric(BaseModel):
     outstanding: int = Field(ge=0)
 
 
-class PublishedReviewMetric(ReviewMetric):
-    feedback_ids: list[int]
+class ReviewTransition(ReviewMetric):
+    pending: int
+    accepted: int
+    same_issue: int
+    other_only: int
+    unknown: int
+    comparable: int
+    repeat_rate: float | None
+    accepted_rate: float | None
+    unmarked_rate: float | None
+
+
+class ReviewScope(BaseModel):
+    assignment_id: int | None
+    version_number: int | None
+
+
+class VersionMetric(ReviewScope):
+    versions: int
+    submissions: int
+    linked_saves: int
+    accepted: int
+    returned: int
+    pending: int
+    runs: int
+    platform_failures: int
+    compile_failures: int
+    scored: int
+    unjudged: int
+    compile_error: int
+    platform_error: int
+    incomparable: int
+    incomparable_pairs: int
+    no_next: int
+
+
+class PointMetric(ReviewScope):
+    knowledge_id: str
+    fixed: int
+    still_failed: int
+    regressed: int
+    kept_pass: int
+    incomparable: int
+    failed_pairs: int
+    fix_rate: float | None
+
+
+class TransferMetric(ReviewScope):
+    knowledge_id: str
+    repairs: int
+    failed_again: int
+    passed: int
+    no_followup: int
+    observed: int
+    recurrence_rate: float | None
+
+
+class ReviewEvolution(BaseModel):
+    metric_version: Literal["class-evolution-v1"]
+    versions: list[VersionMetric]
+    points: list[PointMetric]
+    transfers: list[TransferMetric]
 
 
 class ReviewSummary(BaseModel):
     job_id: str
     source_cutoff: datetime
     assignments: dict[int, str]
-    metrics: list[ReviewMetric]
+    metrics: list[ReviewTransition | ReviewMetric]
+    evolution: ReviewEvolution | None = None
+    knowledge: dict[str, str] = Field(default_factory=dict)
+
+
+class ReviewVersion(BaseModel):
+    assignment_id: int
+    submission_id: int
+    version_id: int
+    version_number: int
+    template_id: str | None
+    template_version: str | None
+    language: str | None
+    test_set_version: str | None
+    run_id: int | None
+    judge_state: Literal["unjudged", "scored", "compile_error", "platform_error", "incomparable"]
+    pair_state: Literal["no_next", "gap", "unavailable", "different", "matched"]
+    decision: Literal["accept", "return"] | None
+
+
+class ReviewDetail(BaseModel):
+    version: ReviewVersion
+    previous: ReviewVersion | None = None
+    following: ReviewVersion | None = None
+    issue: ReviewIssue | Literal["unclassified"] | None = None
+    knowledge_id: str | None = None
+    outcome: str | None = None
+    test_id: str | None = None
+
+
+class ReviewDetailPage(BaseModel):
+    job_id: str
+    page: int
+    total: int
+    items: list[ReviewDetail]
 
 
 class ReviewExample(BaseModel):

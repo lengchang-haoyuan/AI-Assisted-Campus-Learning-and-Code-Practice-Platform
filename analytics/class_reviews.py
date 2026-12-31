@@ -1,8 +1,9 @@
-"""按教学班计算退回问题分布。Windows 抽取与发布，WSL 只消费已完成的本地快照。"""
+"""班级退回、判题变化及跨题表现。Windows 抽取与发布，WSL 消费脱敏快照。"""
 
 import argparse
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from analytics.snapshot_files import begin_snapshot, publish_snapshot, read_snapshot, write_json
@@ -10,63 +11,92 @@ from analytics.snapshot_files import begin_snapshot, publish_snapshot, read_snap
 ROOT = Path(__file__).resolve().parents[1] / "tmp" / "class-reviews"
 
 
-def extract(session, class_id, job):
-    from datetime import UTC
-    from sqlalchemy import and_, func, select
-    from app.models.submission import Feedback as F, FeedbackDecision, Submission as S, SubmissionVersion as V
-    from app.models.teaching import TeachingClass
+METRIC_VERSION = "class-evolution-v1"
 
-    if not session.get(TeachingClass, class_id):
-        raise ValueError("教学班不存在")
-    cutoff = session.scalar(select(func.utc_timestamp(6))).replace(tzinfo=UTC)
-    query = (
-        select(S.class_id, S.assignment_id, S.student_membership_id.label("student_id"),
-               V.submission_id, V.version_number, V.submitted_at, F.id.label("feedback_id"),
-               F.created_at.label("returned_at"), F.issues)
-        .join_from(S, V, S.id == V.submission_id)
-        .outerjoin(F, and_(F.submission_id == S.id, F.version_number == V.version_number,
-                           F.decision == FeedbackDecision.RETURN, F.created_at <= cutoff))
-        .where(S.class_id == class_id, V.submitted_at <= cutoff)
-    )
-    rows = [dict(row, submitted_at=row.submitted_at.isoformat(),
-                 returned_at=row.returned_at.isoformat() if row.returned_at else None)
-            for row in session.execute(query).mappings()]
+VERSION_SCHEMA = """
+    class_id LONG, assignment_id LONG, student_id LONG, submission_id LONG, version_id LONG,
+    version_number INT, submitted_at TIMESTAMP, feedback_id LONG, reviewed_at TIMESTAMP,
+    decision STRING, issues ARRAY<STRING>, attempt_key LONG, template_id STRING, template_version STRING,
+    language STRING, run_id LONG, completed_at TIMESTAMP, test_set_version STRING, judge_state STRING,
+    runs LONG, platform_failures LONG, compile_failures LONG
+"""
+POINT_SCHEMA = "version_id LONG, test_id STRING, knowledge_id STRING, transferable BOOLEAN, result STRING"
+
+
+def extract(session, class_id, job, cutoff=None):
+    from analytics.class_review_source import snapshot_rows
+
+    cutoff, tables = snapshot_rows(session, class_id, cutoff)
     pending, final = begin_snapshot(ROOT, job)
-    publish_snapshot(pending, final, {"versions": rows}, {
+    publish_snapshot(pending, final, tables, {
         "class_id": class_id, "snapshot_id": job, "source_cutoff": cutoff.isoformat(),
-        "database": session.get_bind().url.database,
+        "database": session.get_bind().url.database, "metric_version": METRIC_VERSION,
     })
-    print(f"已抽取 {len(rows)} 个版本，截止 {cutoff.isoformat()}")
+    print(f"已抽取 {len(tables['versions'])} 个正式版本，{len(tables['points'])} 个测试点，截止 {cutoff.isoformat()}")
+    return final
+
+
+def calculate(spark, path):
+    for table, schema in (("versions", VERSION_SCHEMA), ("points", POINT_SCHEMA)):
+        data = spark.read.schema(schema).option("mode", "FAILFAST").json(str(path / f"{table}.jsonl"))
+        data.createOrReplaceTempView("review_" + table)
+    for name in ("class_reviews.sql", "class_judging.sql"):
+        parts = re.split(r"-- @view ([a-z_]+)\n", Path(__file__).with_name(name).read_text(encoding="utf8"))
+        for view, sql in zip(parts[1::2], parts[2::2]):
+            frame = spark.sql(sql)
+            if view in ("review_chain", "review_events", "judged_versions", "case_pairs",
+                        "knowledge_performance", "transfers"):
+                frame = frame.cache()
+            frame.createOrReplaceTempView(view)
+
+    def rows(query):
+        return [row.asDict() for row in spark.sql(query).collect()]
+
+    # 只存一份索引。各层级汇总都通过作业、版本和分类筛选同一批明细。
+    return {
+        "metric_version": METRIC_VERSION,
+        "metrics": rows("SELECT * FROM review_metrics"),
+        "versions": rows("SELECT * FROM version_metrics"),
+        "points": rows("SELECT * FROM point_metrics"),
+        "transfers": rows("SELECT * FROM transfer_metrics"),
+        "details": {
+            "versions": rows("""SELECT assignment_id, submission_id, version_id, version_number, template_id,
+                               template_version, language, test_set_version, run_id, judge_state, pair_state,
+                               decision FROM judged_versions ORDER BY version_id"""),
+            "issues": rows("""SELECT version_id, feedback_id, issue, next_id, outcome
+                             FROM review_events ORDER BY feedback_id DESC, issue"""),
+            "points": rows("""SELECT version_id, next_id, test_id, knowledge_id, outcome
+                             FROM case_pairs ORDER BY version_id, test_id"""),
+            "transfers": rows("""SELECT version_id, failed_id, next_id, knowledge_id, outcome
+                                FROM transfers ORDER BY version_id, knowledge_id"""),
+        },
+    }
 
 
 def compute(path):
     from pyspark.sql import SparkSession
 
-    manifest = json.loads((path / "manifest.json").read_text(encoding="utf8"))
-    if manifest["extraction_status"] != "complete" or manifest["snapshot_id"] != path.name:
-        raise ValueError("快照未完成")
+    manifest, _ = read_snapshot(path)
+    if manifest.get("metric_version") != METRIC_VERSION:
+        raise ValueError("需要重新抽取含评阅决定的班级快照")
     spark = (SparkSession.builder.master("local[2]").appName("ScholarHub-ClassReviews")
-             .config("spark.sql.session.timeZone", "UTC")
+             .config("spark.sql.session.timeZone", "UTC").config("spark.ui.enabled", "false")
+             .config("spark.ui.showConsoleProgress", "false")
              .config("spark.sql.shuffle.partitions", "4").getOrCreate())
     try:
-        schema = """class_id LONG, assignment_id LONG, student_id LONG, submission_id LONG,
-                    version_number INT, submitted_at TIMESTAMP, feedback_id LONG,
-                    returned_at TIMESTAMP, issues ARRAY<STRING>"""
-        versions = spark.read.schema(schema).option("mode", "FAILFAST").json(str(path / "versions.jsonl"))
-        versions.createOrReplaceTempView("review_versions")
-        sql = Path(__file__).with_suffix(".sql").read_text(encoding="utf8")
-        results = [row.asDict() for row in spark.sql(sql).collect()]
-        write_json(path / "metrics.json", results)
-        print(f"完成 {len(results)} 组统计")
+        result = calculate(spark, path)
+        write_json(path / "metrics.json", dict(job_id=path.name, class_id=manifest["class_id"],
+                   source_cutoff=manifest["source_cutoff"], **result))
+        print(f"完成 {len(result['metrics'])} 组退回统计、{len(result['points'])} 组测试点变化、"
+              f"{len(result['transfers'])} 组跨题观察")
     finally:
         spark.stop()
 
 
 def publish(session, path):
-    from datetime import datetime
     from sqlalchemy import select
     from app.models.submission import ClassReviewBatch
-    from app.schemas.teaching import PublishedReviewMetric
+    from analytics.class_review_validation import validated_batch
 
     manifest, tables = read_snapshot(path)
     if manifest["database"] != session.get_bind().url.database:
@@ -75,15 +105,8 @@ def publish(session, path):
         print("该批次已发布")
         return
     class_id = manifest["class_id"]
-    metrics = []
-    ids = {v["feedback_id"] for v in tables["versions"] if v["feedback_id"] is not None}
-    for row in json.loads((path / "metrics.json").read_text(encoding="utf8")):
-        metric = PublishedReviewMetric.model_validate(row)
-        if row["class_id"] != class_id or not ids.issuperset(metric.feedback_ids):
-            raise ValueError("结果不属于当前班级快照")
-        metrics.append(metric.model_dump(mode="json"))
-    if ids != {i for row in metrics for i in row["feedback_ids"]}:
-        raise ValueError("退回记录缺失")
+    result = json.loads((path / "metrics.json").read_text(encoding="utf8"))
+    metrics = validated_batch(manifest, tables, result)
     session.add(ClassReviewBatch(class_id=class_id, job_id=path.name,
                                  source_cutoff=datetime.fromisoformat(manifest["source_cutoff"]),
                                  metrics=metrics))
@@ -96,6 +119,7 @@ def main():
     parser.add_argument("action", choices=["extract", "compute", "publish"])
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--class-id", type=int)
+    parser.add_argument("--cutoff", type=datetime.fromisoformat, help="抽取截止时刻，ISO 8601 带时区")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", args.job_id):
         parser.error("批次名限 1 至 64 位小写字母、数字、短横线或下划线")
@@ -109,7 +133,7 @@ def main():
         if args.action == "extract":
             if not args.class_id:
                 parser.error("抽取必须指定 --class-id")
-            extract(session, args.class_id, args.job_id)
+            extract(session, args.class_id, args.job_id, args.cutoff)
         else:
             publish(session, path)
 

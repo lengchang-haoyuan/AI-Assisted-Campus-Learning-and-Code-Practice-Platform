@@ -149,3 +149,22 @@ class ProjectListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class ProjectDraft(BaseModel):
+    """AI 仅提供可编辑的内容建议，不能决定署名、许可或审核结果。"""
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    description: str = Field(min_length=1, max_length=500)
+    tags: list[str] = Field(min_length=1, max_length=5)
+    goals: list[str] = Field(min_length=1, max_length=4)
+    hints: list[str] = Field(min_length=1, max_length=4)
+    examples: list[str] = Field(max_length=3)
+    output_requirement: str = Field(min_length=1, max_length=500)
+
+    @field_validator("tags", "goals", "hints", "examples")
+    @classmethod
+    def check_items(cls, items: list[str], info) -> list[str]:
+        limit = 50 if info.field_name == "tags" else 500
+        if any(not item or len(item) > limit for item in items):
+            raise ValueError("草稿字段为空或过长")
+        return list(dict.fromkeys(items))

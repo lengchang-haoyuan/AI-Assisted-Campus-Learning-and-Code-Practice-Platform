@@ -9,6 +9,7 @@ from sqlalchemy.schema import CreateTable, ForeignKeyConstraint, UniqueConstrain
 
 from app.models import Base
 from app.models.base import UTCDateTime
+from app.models.judge import JudgeBase
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = BACKEND_DIR / "schema.sql"
@@ -21,6 +22,7 @@ EXPECTED_TABLES = {
     "campus_invitations",
     "campus_memberships",
     "class_memberships",
+    "class_review_batches",
     "comments",
     "community_governance_actions",
     "community_governance_cases",
@@ -83,10 +85,21 @@ class DatabaseSchemaTests(unittest.TestCase):
 
     def test_schema_tables_and_columns_match_metadata(self) -> None:
         sql_tables = schema_tables(self.schema_sql)
-        self.assertEqual(set(sql_tables), EXPECTED_TABLES)
-        for table_name, table in Base.metadata.tables.items():
+        self.assertEqual(set(sql_tables), EXPECTED_TABLES | {"judge_runs", "judge_case_results"})
+        tables = {**Base.metadata.tables, **JudgeBase.metadata.tables}
+        for table_name, table in tables.items():
             with self.subTest(table=table_name):
                 self.assertEqual(sql_tables[table_name], set(table.columns.keys()))
+
+    def test_judge_migration_matches_install(self) -> None:
+        migration = (BACKEND_DIR / "migrations/20261229_judge_runs.sql").read_text(encoding="utf-8")
+        self.assertEqual(set(schema_tables(migration)), set(JudgeBase.metadata.tables))
+        worker = (BACKEND_DIR / "migrations/20261229_judge_worker.sql").read_text(encoding="utf-8")
+        for table in JudgeBase.metadata.tables.values():
+            self.assertIn("ALTER TABLE " + table.name, worker)
+            for item in (*table.constraints, *table.indexes):
+                self.assertIn(item.name, migration + worker)
+                self.assertIn(item.name, self.schema_sql)
 
     def test_named_constraints_and_indexes_exist_in_schema(self) -> None:
         expected_names: set[str] = set()

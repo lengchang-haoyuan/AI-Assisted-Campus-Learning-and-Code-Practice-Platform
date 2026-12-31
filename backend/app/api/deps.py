@@ -143,7 +143,7 @@ TeachingServiceDependency = Annotated[
 
 
 def get_submission_service(session: DatabaseSession) -> SubmissionService:
-    return SubmissionService(SubmissionRepository(session))
+    return SubmissionService(SubmissionRepository(session), judge_enabled=get_settings().judge_enabled)
 
 
 SubmissionServiceDependency = Annotated[

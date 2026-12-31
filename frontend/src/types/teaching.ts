@@ -6,10 +6,52 @@ export type ClassMemberRole = 'teacher' | 'student'
 export type ClassMembershipStatus = 'active' | 'left' | 'removed'
 export type TeachingAssignmentStatus = 'draft' | 'published' | 'closed' | 'archived'
 
+interface ReviewScope {
+  assignment_id: number | null
+  version_number: number | null
+}
+
+interface ReviewEvolution {
+  metric_version: string
+  versions: (ReviewScope & {
+    versions: number
+    submissions: number
+    linked_saves: number
+    runs: number
+    scored: number
+    unjudged: number
+    compile_error: number
+    platform_error: number
+    incomparable: number
+    incomparable_pairs: number
+  })[]
+  points: (ReviewScope & {
+    knowledge_id: string
+    fixed: number
+    still_failed: number
+    regressed: number
+    kept_pass: number
+    failed_pairs: number
+    incomparable: number
+    fix_rate: number | null
+  })[]
+  transfers: (ReviewScope & {
+    knowledge_id: string
+    repairs: number
+    passed: number
+    failed_again: number
+    no_followup: number
+    observed: number
+    recurrence_rate: number | null
+  })[]
+}
+
 export interface ReviewSummary {
   job_id: string
   source_cutoff: string
   assignments: Record<number, string>
+  evolution?: ReviewEvolution | null
+  knowledge?: Record<string, string>
   metrics: {
     assignment_id: number | null
     version_number: number | null
@@ -19,6 +61,15 @@ export interface ReviewSummary {
     repeated: number
     median_seconds: number | null
     outstanding: number
+    pending?: number
+    accepted?: number
+    same_issue?: number
+    other_only?: number
+    unknown?: number
+    comparable?: number
+    repeat_rate?: number | null
+    accepted_rate?: number | null
+    unmarked_rate?: number | null
   }[]
 }
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError
 from app.models.campus import CampusMembership
+from app.models.judge import JudgeRun
 from app.models.project import Project
 from app.models.practice import PracticeAttempt, PracticeSession
 from app.models.submission import Feedback, Notification, Submission, SubmissionStatus, SubmissionVersion
@@ -42,6 +43,15 @@ class SubmissionRepository:
     def add(self, value: object) -> None:
         self._session.add(value)
         self._session.flush()
+
+    def register_judge(self, version_id: int) -> None:
+        from app.repositories.judge import JudgeRepository
+        JudgeRepository(self._session).register(version_id)
+
+    def latest_judge(self, version_id: int) -> JudgeRun | None:
+        return self._session.scalar(select(JudgeRun).where(
+            JudgeRun.submission_version_id == version_id
+        ).order_by(JudgeRun.id.desc()).limit(1))
 
     def campus_membership_for_user(self, user_id: int) -> CampusMembership | None:
         return self._session.scalar(
@@ -170,9 +180,9 @@ class SubmissionRepository:
     def feedback_by_id(self, feedback_id: int) -> Feedback | None:
         return self._session.get(Feedback, feedback_id)
 
-    def practice_code(self, owner_id: int, attempt_id: str, template_id: str, version: str) -> str | None:
+    def practice_attempt(self, owner_id: int, attempt_id: str, template_id: str, version: str) -> PracticeAttempt | None:
         return self._session.scalar(
-            select(PracticeAttempt.code_text)
+            select(PracticeAttempt)
             .join(PracticeSession, PracticeSession.id == PracticeAttempt.session_id)
             .where(PracticeAttempt.id == attempt_id, PracticeSession.owner_user_id == owner_id,
                    PracticeSession.template_id == template_id, PracticeSession.template_version == version)

@@ -137,9 +137,10 @@ class CommunityAPITests(unittest.TestCase):
 
     def test_publication_request_and_legacy_publish_contract(self) -> None:
         self.service.request_publication.return_value = publication_payload()
-        created = self.request("POST", "/api/v1/projects/7/publication-requests", {"request_key": "request_123", "expected_project_updated_at": NOW.isoformat(), "kind": "work", "tags": ["Vue"], "attribution": "owner", "source_license_statement": "原创作品", "ai_assistance_statement": "未使用 AI"})
+        created = self.request("POST", "/api/v1/projects/7/publication-requests", {"request_key": "request_123", "expected_project_updated_at": NOW.isoformat(), "kind": "work", "public_description": "社区简介", "tags": ["Vue"], "attribution": "owner", "source_license_statement": "原创作品", "ai_assistance_statement": "未使用 AI"})
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.json()["status"], "pending_review")
+        self.assertEqual(self.service.request_publication.call_args.kwargs["public_description"], "社区简介")
         self.service.reject_legacy_publish.side_effect = ConflictError("即时发布入口已停用")
         self.assertEqual(self.request("POST", "/api/v1/projects/7/publish", {"tags": ["Vue"]}).status_code, 409)
 

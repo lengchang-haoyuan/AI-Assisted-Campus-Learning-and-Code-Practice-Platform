@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, status
 
@@ -6,6 +6,7 @@ from app.api.deps import CurrentUser, TeachingServiceDependency
 from app.schemas.teaching import (
     AssignmentTransitionRequest,
     ReviewExample,
+    ReviewDetailPage,
     ReviewSummary,
     ClassMemberCreateRequest,
     ClassMemberPageResponse,
@@ -29,6 +30,19 @@ ResourceId = Annotated[int, Path(ge=1)]
             summary="查询本班最新退回统计")
 def review_summary(class_id: ResourceId, current_user: CurrentUser, service: TeachingServiceDependency):
     return service.review_summary(current_user, class_id)
+
+
+@router.get("/classes/{class_id}/review-metrics/{job_id}/details", response_model=ReviewDetailPage,
+            summary="按批次查看本班正式版本、问题去向、测试点变化或跨题表现")
+def review_details(class_id: ResourceId, job_id: str, kind: Literal["versions", "issues", "points", "transfers"],
+                   current_user: CurrentUser, service: TeachingServiceDependency,
+                   page: int = Query(default=1, ge=1), assignment_id: int | None = Query(default=None, ge=1),
+                   version_number: int | None = Query(default=None, ge=1),
+                   issue: str | None = Query(default=None, max_length=32),
+                   knowledge_id: str | None = Query(default=None, max_length=64),
+                   outcome: str | None = Query(default=None, max_length=32)):
+    return service.review_details(current_user, class_id, job_id, kind, page, assignment_id=assignment_id,
+                                  version_number=version_number, issue=issue, knowledge_id=knowledge_id, outcome=outcome)
 
 
 @router.get("/classes/{class_id}/review-metrics/{job_id}/{metric}", response_model=list[ReviewExample],

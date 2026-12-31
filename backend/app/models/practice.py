@@ -122,6 +122,10 @@ class PracticeAttempt(TimestampMixin, Base):
     feedback: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
+    @property
+    def language(self) -> str | None:
+        return (self.feedback or {}).get("binding", {}).get("language")
+
 
 class PracticeEvent(Base):
     __tablename__ = "practice_events"
