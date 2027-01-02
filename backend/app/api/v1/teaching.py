@@ -27,9 +27,10 @@ ResourceId = Annotated[int, Path(ge=1)]
 
 
 @router.get("/classes/{class_id}/review-metrics", response_model=ReviewSummary | None,
-            summary="查询本班最新退回统计")
-def review_summary(class_id: ResourceId, current_user: CurrentUser, service: TeachingServiceDependency):
-    return service.review_summary(current_user, class_id)
+            summary="查询本班指定批次的退回统计，默认最新")
+def review_summary(class_id: ResourceId, current_user: CurrentUser, service: TeachingServiceDependency,
+                   job_id: str | None = Query(default=None, min_length=1, max_length=100)):
+    return service.review_summary(current_user, class_id, job_id)
 
 
 @router.get("/classes/{class_id}/review-metrics/{job_id}/details", response_model=ReviewDetailPage,
@@ -37,11 +38,13 @@ def review_summary(class_id: ResourceId, current_user: CurrentUser, service: Tea
 def review_details(class_id: ResourceId, job_id: str, kind: Literal["versions", "issues", "points", "transfers"],
                    current_user: CurrentUser, service: TeachingServiceDependency,
                    page: int = Query(default=1, ge=1), assignment_id: int | None = Query(default=None, ge=1),
+                   submission_id: int | None = Query(default=None, ge=1),
                    version_number: int | None = Query(default=None, ge=1),
                    issue: str | None = Query(default=None, max_length=32),
                    knowledge_id: str | None = Query(default=None, max_length=64),
                    outcome: str | None = Query(default=None, max_length=32)):
-    return service.review_details(current_user, class_id, job_id, kind, page, assignment_id=assignment_id,
+    return service.review_details(current_user, class_id, job_id, kind, page, submission_id=submission_id,
+                                  assignment_id=assignment_id,
                                   version_number=version_number, issue=issue, knowledge_id=knowledge_id, outcome=outcome)
 
 

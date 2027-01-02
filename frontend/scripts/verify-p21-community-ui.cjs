@@ -45,7 +45,7 @@ async function main() {
 
   try {
     await page.goto(`${baseUrl}/community`)
-    await page.getByRole('heading', { name: '校园代码社区' }).waitFor()
+    await page.getByRole('heading', { name: '社区', exact: true, level: 1 }).waitFor()
     await page.getByText('实践模板', { exact: true }).waitFor()
     assert.equal(await page.getByRole('link', { name: '治理进度' }).isVisible(), true)
     await page.screenshot({ path: path.join(evidenceDir, 'P21_校园社区_桌面.png'), fullPage: true })

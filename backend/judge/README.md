@@ -27,7 +27,7 @@ docker image inspect --format '{{.RepoTags}}' scholarhub-python:3.12.12 scholarh
 
 ## 2. Windows 数据库与开关
 
-判题开关默认关闭，首次部署保留 `JUDGE_ENABLED=false`。关闭时 Web 不读写判题表，已有作业和评阅照常。需要复现整个隔离流程时直接用第 4 步。
+判题开关默认关闭，首次部署保留 `JUDGE_ENABLED=false`。关闭时不再登记新任务，Web 仍会读取已交代码版本的已有判题。升级前需完成下述判题表迁移。需要复现整个隔离流程时直接用第 4 步。
 
 **Windows PowerShell，项目根目录**。以下命令只读验证现有本机连接。实测 Ubuntu 直连 127.0.0.1 的 3306 被拒绝，WSL 网关返回 MySQL 1130。通过 WSL 互操作启动 Windows 虚拟环境的数据库子进程已实测成功。未增加监听端口、远程授权或防火墙规则。
 
@@ -109,7 +109,7 @@ finally { Remove-Item Env:VERIFY_JUDGE_WORKER }
 | 数据位置 | 对应关系 |
 |---|---|
 | 练习与交版 | 学生选定练习尝试后，原提交事务从 `practice_snapshot` 绑定语言、代码和题目版本，并创建 pending 任务。自定义作业与其余题不登记 |
-| 正式版本响应 | `GET /api/v1/campus/submissions/{submission_id}/versions` 的 `items[].judge` 来自该版本最新登记的运行。只显示汇总、简短诊断和公开失败点 |
+| 正式版本响应 | `GET /api/v1/campus/submissions/{submission_id}/versions` 的 `items[].judge` 来自该版本最新登记的运行。只显示汇总、简短诊断、公开失败点和公开测试点状态 public_results。completed_at 和 test_set_version 用于区分判题时间及可比范围 |
 | 时间与退出类型 | `queue_ms` 为登记至本次领取的间隔，恢复时含此前等待和中断间隔。`compile_ms` 为编译阶段耗时，`elapsed_ms` 为本次各点执行墙钟时间之和，包含容器启动与通信。退出类型为 `exit_type` |
 | 统计 | 按 `submission_version_id` 取截止时间前最后一条 completed，按 `completed_at DESC, id DESC` 选一条，再关联 `judge_case_results.run_id`。编译失败无逐点记录，平台异常不计分。隐藏点仅在可信侧比较，分析只用标签和结构化结果 |
 

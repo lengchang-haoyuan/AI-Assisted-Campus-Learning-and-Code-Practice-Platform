@@ -240,6 +240,15 @@ class TeachingRepository:
             .where(TeachingAssignment.class_id == class_id, TeachingAssignment.id.in_(ids))
         ).all())
 
+    def review_students(self, class_id: int, ids: set[int]) -> dict[int, str]:
+        return dict(self._session.execute(
+            select(Submission.id, User.username)
+            .join_from(Submission, ClassMembership, ClassMembership.id == Submission.student_membership_id)
+            .join(CampusMembership, CampusMembership.id == ClassMembership.campus_membership_id)
+            .join(User, User.id == CampusMembership.user_id)
+            .where(Submission.class_id == class_id, ClassMembership.class_id == class_id, Submission.id.in_(ids))
+        ).all())
+
     def review_examples(self, class_id: int, feedback_ids: list[int]):
         return self._session.execute(
             select(Feedback.submission_id, Submission.assignment_title, Feedback.version_number,

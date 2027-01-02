@@ -42,6 +42,7 @@ interface ReviewEvolution {
     failed_again: number
     no_followup: number
     observed: number
+    observed_students?: number | null
     recurrence_rate: number | null
   })[]
 }
@@ -71,6 +72,35 @@ export interface ReviewSummary {
     accepted_rate?: number | null
     unmarked_rate?: number | null
   }[]
+}
+
+export interface BatchVersion {
+  assignment_id: number
+  submission_id: number
+  version_id: number
+  version_number: number
+  run_id: number | null
+  language: string | null
+  decision: 'return' | 'accept' | null
+  pair_state: 'matched' | 'gap' | 'different' | 'unavailable' | 'no_next'
+}
+
+export interface ReviewDetail {
+  student_username: string
+  version: BatchVersion
+  previous: BatchVersion | null
+  following: BatchVersion | null
+  test_id: string | null
+  knowledge_id: string | null
+  outcome: string | null
+}
+
+export type DetailKind = 'issues' | 'points' | 'transfers' | 'versions'
+export interface ReviewDetailPage {
+  job_id: string
+  items: ReviewDetail[]
+  total: number
+  page: number
 }
 
 export interface ReviewExample {

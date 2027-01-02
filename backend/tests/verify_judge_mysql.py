@@ -169,6 +169,13 @@ class JudgeMySQLTest(TestCase):
         first = judge.finish(run.id, 10, {**results, "P01": ("wrong_answer", 1)})
         db.commit()
         self.assertEqual(judge.effective(version_id, first.completed_at).result, "failed")
+        # 关闭新任务登记后，本人仍能追溯已交版本，公开结果不得混入隐藏点。
+        reader = SubmissionService(SubmissionRepository(db), judge_enabled=False)
+        historical = reader.versions(student, submission_id=work["id"], page=1, page_size=10)["items"][1]
+        summary = SubmissionVersionResponse.model_validate(historical).judge
+        self.assertEqual(summary.public_results, {"P01": "wrong_answer", "P02": "passed", "P03": "passed"})
+        self.assertEqual(summary.completed_at, first.completed_at)
+        self.assertEqual(summary.test_set_version, run.test_set_version)
         retry = judge.register(version_id, rejudge_key="retry_01")
         judge.finish(retry.id, 12, results)
         failed = judge.register(version_id, rejudge_key="retry_02")

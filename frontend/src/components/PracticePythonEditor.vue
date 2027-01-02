@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import DraftComparison from './DraftComparison.vue'
+import type { SubmissionResponse } from '@/types/submission'
 import { runPython, type PythonResult } from '@/practice/runPython'
 import type { PracticeTemplate } from '@/types/practice'
 
-const props = defineProps<{ template: PracticeTemplate; disabled: boolean }>()
+const props = defineProps<{ template: PracticeTemplate; disabled: boolean; previous?: SubmissionResponse }>()
 const code = defineModel<string>({ required: true })
 const editorUnavailable = ref(false)
 const PythonCodeEditor = shallowRef<typeof import('./PythonCodeEditor.vue').default>()
@@ -22,6 +24,23 @@ const message = ref('')
 const active = computed(() => status.value !== 'idle')
 const samples = computed(() => props.template.public_output_vectors)
 const passed = computed(() => result.value?.cases.filter(test => test.matched).length ?? 0)
+const comparison = computed(() => {
+  const prior = props.previous?.latest_version
+  const judge = prior?.judge
+  const comparable = judge?.status === 'completed' && judge.test_set_version === props.template.test_set_version &&
+    prior?.practice_snapshot?.language === 'python'
+  return samples.value.map((sample, index) => {
+    const status = comparable ? judge.public_results[sample.test_id] : undefined
+    const test = result.value?.cases[index]
+    const actual = judge?.public_failures.find(item => item.test_id === sample.test_id)?.actual
+    const before = status === 'passed' ? '通过' : status === 'wrong_answer' ? actual ?? '答案错误' : '—'
+    let change = '—'
+    if (test?.error) change = '运行出错'
+    else if (test?.matched === true) change = status === 'wrong_answer' ? '自测已修复' : '自测通过'
+    else if (test?.matched === false) change = '自测未通过'
+    return { sample, before, change, value: test?.actual ?? '—' }
+  })
+})
 let current: AbortController | null = null
 
 function reset() {
@@ -74,6 +93,7 @@ async function run() {
       <h2>main.py · 本地自测</h2>
       <span class="muted-copy">{{ code.length }} / 12000</span>
     </div>
+    <DraftComparison :previous="previous" language="python">
     <template v-if="editorUnavailable">
       <p role="alert">代码编辑器加载失败，已切换到纯文本输入。</p>
       <textarea
@@ -83,6 +103,7 @@ async function run() {
     </template>
     <PythonCodeEditor v-else-if="PythonCodeEditor" v-model="code" :disabled="disabled" @run="run" />
     <p v-else role="status">正在加载代码编辑器…</p>
+    </DraftComparison>
     <p v-if="code.length > 12000" class="python-error" role="alert">请将代码缩短至 12000 字符以内再运行或提交。</p>
     <div class="python-toolbar">
       <label class="field">
@@ -107,9 +128,22 @@ async function run() {
       <span>传给 {{ functionName }} 的 CSV 文本</span>
       <textarea v-model="csv" class="code-textarea" maxlength="12000" spellcheck="false" />
     </label>
-    <p v-else>依次调用 {{ functionName }}，核对 {{ samples.map(test => test.test_id).join('、') }} 的返回值。</p>
-    <p v-if="!editorUnavailable" class="muted-copy">Ctrl + Enter 运行 · Ctrl + 空格补全 · Esc 后按 Tab 离开编辑器</p>
-    <p class="muted-copy">代码在浏览器本地自测，保存提交时才上传代码。</p>
+    <p v-else-if="!isFunction" class="muted-copy">依次调用 {{ functionName }}，核对公开样例返回值。</p>
+    <div v-if="mode === 'samples' && isFunction" class="sample-diff" tabindex="0" role="region" aria-label="公开样例对照">
+      <table>
+        <caption>公开样例对照 · 草稿自测不计入正式判题</caption>
+        <thead><tr><th>测试点</th><th>输入</th><th>预期</th><th v-if="previous">V{{ previous.latest_version_number }} 判题</th><th>草稿自测</th><th>变化</th></tr></thead>
+        <tbody>
+          <tr v-for="row in comparison" :key="row.sample.test_id">
+            <th>{{ row.sample.test_id }}</th><td>{{ row.sample.args?.map(arg => JSON.stringify(arg)).join(', ') }}</td>
+            <td>{{ row.sample.expected_repr ?? JSON.stringify(row.sample.expected) }}</td>
+            <td v-if="previous">{{ row.before }}</td><td>{{ row.value }}</td><td>{{ row.change }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <small v-if="!editorUnavailable" class="muted-copy">Ctrl + Enter 运行 · Ctrl + 空格补全 · Esc 后按 Tab 离开编辑器</small>
+    <small class="muted-copy">在本地运行，保存时才上传代码。</small>
     <div class="python-output" role="region" aria-label="运行结果">
       <div class="python-toolbar">
         <h3>控制台</h3>

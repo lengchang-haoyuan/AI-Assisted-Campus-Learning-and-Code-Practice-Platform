@@ -13,6 +13,7 @@ const labels = {
   <section class="judge-result" aria-live="polite">
     <strong>正式判题 #{{ judge.run_id }} · {{ labels[judge.exit_type ?? judge.status] }}</strong>
     <span v-if="judge.total !== null">　通过 {{ judge.passed }} / {{ judge.total }}</span>
+    <div v-if="judge.completed_at">完成于 {{ new Date(judge.completed_at).toLocaleString('zh-CN') }}</div>
     <div>
       <span v-if="judge.queue_ms !== null">排队 {{ judge.queue_ms }} ms　</span>
       <span v-if="judge.compile_ms !== null">编译 {{ judge.compile_ms }} ms　</span>

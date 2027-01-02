@@ -25,11 +25,11 @@ async function main() {
     await page.getByRole('button', { name: '登录', exact: true }).click({ trial: true })
     await page.screenshot({ path: path.join(evidence, '桌面登录页.png'), fullPage: true })
 
-    phase = '主题切换和密码显隐'
-    await page.getByRole('tab', { name: '校园代码社区' }).click()
-    await page.getByRole('img', { name: '校园地图与定位图钉插画' }).waitFor()
-    await page.getByRole('tab', { name: '校园代码社区' }).press('Home')
-    assert.equal(await page.getByRole('tab', { name: '项目实践' }).getAttribute('aria-selected'), 'true')
+    phase = '登录封面和密码显隐'
+    await page.locator('.login-desk').evaluate(image => image.decode())
+    assert.ok(await page.getByRole('heading', { name: '欢迎回来' }).isVisible())
+    assert.equal(await page.locator('.login-switch a').getAttribute('href'), '/register')
+    assert.equal(await page.locator('.login-reset').getAttribute('href'), '/reset-password')
     await page.getByRole('button', { name: '显示密码' }).press('Enter')
     assert.equal(await page.getByLabel('密码', { exact: true }).getAttribute('type'), 'text')
     await page.getByRole('button', { name: '隐藏密码' }).press('Enter')
@@ -107,7 +107,7 @@ async function main() {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await page.locator('.login-form-surface').evaluate(element => getComputedStyle(element).animationName), 'none')
     assert.equal(errors.length, 0)
-    console.log('通过：主题切换、键盘显隐、输入框等高、未验证阻止登录、部分拖动回弹、真实滑块校验、到期提醒、网络恢复、键盘验证、320/390/768/1440px 无横向溢出、减少动态效果；无页面脚本错误')
+    console.log('通过：登录封面和账号入口、键盘显隐、输入框等高、未验证阻止登录、部分拖动回弹、真实滑块校验、到期提醒、网络恢复、键盘验证、320/390/768/1440px 无横向溢出、减少动态效果；无页面脚本错误')
   } catch (error) {
     console.error(`失败阶段：${phase}；错误类型：${error.name}`)
     throw error

@@ -67,6 +67,7 @@ async function main() {
         await gate.promise
         return route.fulfill({ status: 401, json: { error: { message: 'expired fixture' } } })
       }
+      if (endpoint === '/practice-templates/ongoing') return respond([])
       if (endpoint === '/projects') {
         if (token === 'Bearer account-B') return route.fulfill({ status: 500, json: {} })
         return respond({ ...empty, total: 1, total_pages: 1, items: [{ id: 7,
@@ -127,10 +128,10 @@ async function main() {
     }
     holdTasks = true
     const oldFilter = nextTask()
-    await page.getByRole('tab', { name: '全部任务', exact: true }).click()
+    await page.getByRole('button', { name: '全部任务', exact: true }).click()
     const oldFilterGate = await oldFilter
     const newFilter = nextTask()
-    await page.getByRole('tab', { name: '今天', exact: true }).click()
+    await page.getByRole('button', { name: '今天', exact: true }).click()
     const newFilterGate = await newFilter
     newFilterGate.resolve({ status: 200, json: taskPage('最新今天任务') })
     await page.getByText('最新今天任务', { exact: true }).waitFor()
@@ -138,7 +139,7 @@ async function main() {
       !new URL(response.url()).searchParams.has('scheduled_date'))
     oldFilterGate.resolve({ status: 200, json: taskPage('过期全部任务') })
     await oldFilterResponse
-    assert.equal(await page.getByRole('tab', { name: '今天', exact: true }).getAttribute('aria-selected'), 'true')
+    assert.equal(await page.getByRole('button', { name: '今天', exact: true }).getAttribute('aria-pressed'), 'true')
     assert.equal(await page.getByText('最新今天任务', { exact: true }).count(), 1)
     holdTasks = false
     await page.screenshot({ path: path.join(output, 'tasks-latest.png'), fullPage: true })

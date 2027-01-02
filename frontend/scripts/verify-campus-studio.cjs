@@ -50,6 +50,16 @@ async function main() {
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': baseUrl, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,DELETE' } })
     if (endpoint === '/users/me') return respond({ id: 1, username: 'studio_student', email: 'studio@example.test', is_active: true, created_at: now, updated_at: now })
     if (endpoint === '/campus/me') return respond({ campus: null, membership: role ? { id: 1, campus_id: 1, role, status: 'active', user_id: 1 } : null })
+    if (endpoint === '/practice-templates/ongoing') return respond([])
+    if (endpoint === '/learning/records') return respond(pageData([]))
+    if (endpoint === '/campus/submissions/pending-assignments') return respond(pageData([
+      { id: 5, title: '待交作业', due_at: now, current_status: null },
+      { id: 6, title: '需改错', due_at: now, current_status: 'returned' },
+    ]))
+    if (endpoint === '/campus/submissions') return respond(pageData(['submitted', 'accepted'].map((status, index) => ({
+      id: index + 20, assignment_id: index + 7, assignment_title: '已交作业' + index,
+      is_owner: true, latest_version_number: 1, latest_version: { status },
+    }))))
     if (endpoint === '/projects' && method === 'GET') {
       if (mode === 'error') return route.fulfill({ status: 503, json: { error: { message: '隔离测试的加载失败' } } })
       if (mode === 'empty') return respond(pageData([]))
@@ -96,8 +106,14 @@ async function main() {
   try {
     // 新会话先验证低像素密度手机确实选择小图，避免桌面缓存影响选图。
     await capture('/', 'mobile-source.png', { width: 390, height: 844 })
-    await page.locator('.studio-featured-cover').evaluate(image => image.decode())
-    const responsiveImage = await page.locator('.studio-featured-cover').evaluate(image => image.currentSrc)
+    const cover = page.locator('.hub-row img').first()
+    await cover.evaluate(image => image.decode())
+    const responsiveImage = await cover.evaluate(image => image.currentSrc)
+    assert.equal(await page.locator('.hub-tasks :is(input,button,[role=checkbox])').count(), 0)
+    assert.equal(await page.locator('.hub-tasks .hub-done').count(), 2)
+    assert.equal(await page.locator('.hub-tasks [data-status=returned] .hub-done').count(), 0)
+    assert.equal(await page.locator('.hub-tasks [data-status=returned]').getAttribute('href'), '/campus/assignments/6')
+    checks.push('class task state follows submissions')
     assert.match(responsiveImage, /noticeboard-400\.webp/)
     checks.push('mobile responsive WebP source')
     // 一批桌面/手机截图，同时覆盖目标四页。
@@ -108,6 +124,7 @@ async function main() {
     await capture('/', 'mobile-home.png', { width: 390, height: 844 })
     checks.push('desktop/mobile screenshots')
 
+    await page.locator('.studio-project-tools summary').first().click()
     await page.getByRole('button', { name: '开始专注', exact: true }).click()
     await page.waitForTimeout(1200)
     assert.notEqual(await page.locator('.focus-time').innerText(), '25:00')
@@ -129,9 +146,9 @@ async function main() {
     assert.match(await page.evaluate(() => document.activeElement.textContent), /更多/)
     checks.push('mobile navigation and keyboard dismissal')
 
-    await page.getByRole('button', { name: '打开项目搜索' }).click()
-    await page.getByLabel('搜索项目或技术栈', { exact: true }).fill('Vue')
-    await page.locator('.global-search').getByRole('button', { name: '搜索', exact: true }).click()
+    await page.getByRole('button', { name: '打开项目库页内筛选' }).click()
+    await page.locator('.global-search input').fill('Vue')
+    await page.locator('.global-search').getByRole('button').click()
     await page.waitForURL('**/projects?q=Vue')
     await page.locator('.search-result-bar').waitFor()
     await page.locator('.project-flip-card').first().waitFor()
@@ -144,27 +161,25 @@ async function main() {
     await page.getByRole('button', { name: '新建项目', exact: true }).click()
     await page.getByRole('heading', { name: '创建项目', exact: true }).waitFor()
     await page.locator('.project-form').getByRole('button', { name: '取消', exact: true }).click()
-    const flipTrigger = page.getByRole('button', { name: '查看技术详情', exact: true }).first()
-    await flipTrigger.focus()
+    const card = page.locator('.project-flip-card').first()
+    const toggle = card.locator('summary')
+    await toggle.focus()
     await page.keyboard.press('Enter')
-    const openProject = page.getByRole('link', { name: '打开项目', exact: true }).first()
-    await openProject.waitFor()
-    assert.ok(await openProject.evaluate(link => link === document.activeElement))
-    await page.getByRole('button', { name: '返回封面', exact: true }).first().focus()
+    await card.locator('details[open]').waitFor()
+    assert.ok(await toggle.evaluate(button => button === document.activeElement))
     await page.keyboard.press('Enter')
-    await flipTrigger.waitFor()
-    assert.ok(await flipTrigger.evaluate(button => button === document.activeElement))
+    await card.locator('details:not([open])').waitFor()
+    assert.ok(await toggle.evaluate(button => button === document.activeElement))
     await page.keyboard.press('Enter')
-    await openProject.waitFor()
-    checks.push('keyboard card flip focus restoration')
-    await page.locator('.project-flip-card__back').first().getByRole('button', { name: '编辑', exact: true }).click()
+    checks.push('keyboard project details focus restoration')
+    await card.getByRole('button', { name: '编辑', exact: true }).click()
     await page.waitForURL('**/projects/1?edit=1')
     await page.getByLabel('项目名称', { exact: true }).fill('校园失物招领平台·验收')
     await page.locator('.project-form').getByRole('button', { name: '保存修改', exact: true }).click()
     await page.getByText('项目已更新；已公开内容仍使用审核通过的快照', { exact: true }).waitFor()
     assert.equal(writes.find(write => write.method === 'PUT')?.input.name, '校园失物招领平台·验收')
     assert.deepEqual(Object.keys(writes.find(write => write.method === 'PUT').input).sort(), ['name', 'description', 'difficulty', 'language', 'framework', 'frontend', 'backend', 'database', 'requirements', 'output_requirement', 'status'].sort())
-    checks.push('create form, flip, edit and unchanged PUT fields')
+    checks.push('create form, details, edit and unchanged PUT fields')
 
     await page.goto(`${baseUrl}/projects`)
     await settle()
@@ -175,9 +190,9 @@ async function main() {
 
     await page.goto(`${baseUrl}/learning`)
     await settle()
-    await page.getByRole('tab', { name: '课程档案', exact: true }).click()
+    await page.getByRole('button', { name: '课程档案', exact: true }).click()
     assert.equal(await page.locator('.learning-course-list article').count(), 3)
-    await page.getByRole('tab', { name: '学习计划', exact: true }).click()
+    await page.getByRole('button', { name: '学习计划', exact: true }).click()
     assert.equal(await page.locator('.learning-plan-card').count(), 3)
     await page.locator('.learning-plan-card').first().getByRole('button', { name: '编辑', exact: true }).click()
     await page.getByRole('heading', { name: '编辑计划', exact: true }).waitFor()
@@ -186,10 +201,10 @@ async function main() {
 
     await page.goto(`${baseUrl}/analytics`)
     await settle()
-    await page.getByRole('tab', { name: '近 30 日', exact: true }).click()
+    await page.getByRole('button', { name: '近 30 日', exact: true }).click()
     await page.waitForTimeout(100)
     assert.ok(requests.some(request => request.endpoint === '/statistics/trend' && request.query.includes('days=30')))
-    await page.getByRole('tab', { name: '数据库', exact: true }).click()
+    await page.getByRole('button', { name: '数据库', exact: true }).click()
     await page.getByRole('button', { name: '生成报告', exact: true }).click()
     await page.getByText('学习报告已生成并保存', { exact: true }).waitFor()
     assert.deepEqual(writes.find(write => write.endpoint === '/learning-reports').input, { period_start: '2026-10-08', period_end: '2026-10-14', timezone_offset_minutes: 480 })
@@ -209,7 +224,7 @@ async function main() {
       mode = variant
       await page.goto(baseUrl)
       await settle()
-      if (variant === 'empty') await page.getByRole('heading', { name: '从第一个项目开始' }).waitFor()
+      if (variant === 'empty') await page.getByText(/还没有项目，去/).waitFor()
       else { await page.getByRole('alert').waitFor(); assert.ok(await page.getByRole('button', { name: '重试', exact: true }).isVisible()) }
       await page.screenshot({ path: path.join(output, `home-${variant}.png`), fullPage: true })
     }

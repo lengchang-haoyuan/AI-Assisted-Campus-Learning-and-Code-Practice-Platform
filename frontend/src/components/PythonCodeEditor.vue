@@ -5,7 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
 import type { PracticeLanguage } from '@/types/practice'
-import { bracketMatching, defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, HighlightStyle, defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
 
@@ -15,6 +15,14 @@ const emit = defineEmits<{ run: [] }>()
 const host = ref<HTMLDivElement>()
 const permissions = new Compartment()
 let view: EditorView | undefined
+
+const palette: Record<string, string> = {
+  '#708': '#d3afff', '#219': '#f5c384', '#164': '#ffcd87', '#a11': '#99dfb7',
+  '#00f': '#7edaff', '#940': '#a3b5bb', '#f00': '#ff9999',
+}
+const darkStyle = HighlightStyle.define(defaultHighlightStyle.specs.map(spec =>
+  spec.color ? { ...spec, color: palette[String(spec.color)] ?? '#a0d9ee' } : spec,
+))
 
 function editable(disabled: boolean) {
   return [EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]
@@ -38,7 +46,13 @@ onMounted(() => {
       highlightActiveLineGutter(),
       history(),
       props.language === 'java' ? java() : python(),
-      syntaxHighlighting(defaultHighlightStyle),
+      syntaxHighlighting(darkStyle),
+      EditorView.theme({
+        '&': { backgroundColor: '#14202c', color: '#eef5fc' },
+        '.cm-content': { caretColor: '#9ee6c2' },
+        '.cm-cursor': { borderLeftColor: '#9ee6c2' },
+        '.cm-tooltip': { color: '#192f29' },
+      }, { dark: true }),
       indentUnit.of('    '),
       EditorState.tabSize.of(4),
       indentOnInput(),
@@ -88,14 +102,17 @@ onBeforeUnmount(() => view?.destroy())
 <style scoped>
 .python-source {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
+  --line: #314354;
+  --canvas: #14202c;
+  --muted: #9dafc1;
+  --mint-strong: #8edbbc;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
   color: var(--ink);
 }
 .python-source:focus-within { outline: 2px solid var(--mint-strong); outline-offset: 2px; }
 .python-source :deep(.cm-editor) {
-  height: clamp(310px, 42vh, 540px);
+  height: var(--code-height);
   border-radius: inherit;
   overflow: hidden;
   outline: none;

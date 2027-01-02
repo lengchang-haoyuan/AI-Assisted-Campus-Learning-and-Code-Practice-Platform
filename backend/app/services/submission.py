@@ -94,7 +94,8 @@ class SubmissionService:
         }
 
     def _judge_data(self, value: SubmissionVersion) -> dict | None:
-        if not self._judge_enabled or not value.practice_snapshot:
+        # 开关只决定是否登记任务。历史交版的判题结果仍可回看。
+        if not value.practice_snapshot or not value.practice_snapshot.get("language"):
             return None
         run = self._repository.latest_judge(value.id)
         if run is None:
@@ -102,7 +103,18 @@ class SubmissionService:
         queue_ms = None
         if run.started_at and run.queued_at:
             queue_ms = max(0, int((run.started_at - run.queued_at).total_seconds() * 1000))
+        results = {}
+        if run.status == "completed" and run.exit_type != "compile_error":
+            try:
+                template = public_template(run.template_id, run.template_version)
+            except KeyError:
+                template = {}
+            if template.get("test_set_version") == run.test_set_version:
+                ids = [p["test_id"] for p in template["public_output_vectors"] if p.get("visibility") == "public"]
+                results = self._repository.public_results(run.id, ids)
         return {**(run.report or {}), "run_id": run.id, "status": run.status,
+                "test_set_version": run.test_set_version, "completed_at": run.completed_at,
+                "public_results": results,
                 "exit_type": run.exit_type, "queue_ms": queue_ms,
                 "compile_ms": run.compile_ms, "elapsed_ms": run.elapsed_ms}
 

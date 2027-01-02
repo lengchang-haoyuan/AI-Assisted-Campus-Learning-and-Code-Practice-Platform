@@ -63,20 +63,30 @@ if ($LASTEXITCODE) { throw "计算失败" }
 | 有效判题 | 同一版本按 completed_at、运行主键倒序取最后一条 completed。平台故障不覆盖有效结果。scored 为具备完整逐点记录，unjudged 为尚无终态，compile_error 为编译失败，platform_error 为仅平台失败，incomparable 为元数据或点集不匹配。五项互斥。compile_failures 与 platform_failures 按运行次数另计 |
 | 相邻版本 | 起始版本的 pair_state 区分 no_next、gap、unavailable、different、matched。incomparable_pairs 统计中间三种。仅版本连续、题号、题目版本、测试集版本与语言相同的 matched 进入逐点比较 |
 | evolution.points | 同一测试点两端均为 passed 或 wrong_answer 时分别计 fixed、still_failed、regressed、kept_pass，其他结果计入点对 incomparable。failed_pairs = fixed + still_failed，fix_rate = fixed / failed_pairs |
-| evolution.transfers | 按成功修复所在作业和版本归组。repairs = failed_again + passed + no_followup，observed = failed_again + passed，recurrence_rate = failed_again / observed |
+| evolution.transfers | 按成功修复所在作业和版本归组。repairs = failed_again + passed + no_followup，observed = failed_again + passed，recurrence_rate = failed_again / observed。observed_students 为同一分组中有后续可比表现的去重学生数，同一学生的多次观察只算一人，旧批次缺失时显示未统计 |
 
 跨题只取题库中至少两题共用的知识点，当前为 duplicates。每次相邻修复按修复版本和知识点去重，要求此前至少一个必要点错误，修复后全部必要点通过。任何必要点缺失、运行异常、超时或资源超限都不用于推断该知识点。观察到批次截止，按提交时间、正式版本主键递增找同班同一人、同语言、同知识点、不同题号的首次可比版本。跳过不可比版本，找不到时单列无后续证据。后续失败仅描述表现，不能据此推断干预效果或全班薄弱点。
 
 ## 按权限读取
 
-原任课教师 GET `/api/v1/campus/classes/{class_id}/review-metrics` 返回本班最新批次，保留原 metrics，补充 evolution 与 knowledge。旧数组批次没有新统计，前端仍显示原指标。新版 class_review_batches.metrics 以对象存储 metrics、evolution、details，单独的明细索引不随汇总下发。旧评语入口 `/{job_id}/{metric}` 继续按汇总行下标分页，从业务库取评语。发布前校验快照、版本与标签索引、分类守恒及比例分母。只在通过后插入一个新批次，失败沿用原批次，按截止时刻和批次主键倒序读取。
+原任课教师 GET `/api/v1/campus/classes/{class_id}/review-metrics` 默认返回本班最新批次，传入 `?job_id={job_id}` 时只查本班指定批次。保留原 metrics，补充 evolution 与 knowledge。旧数组批次没有新统计，前端仍显示原指标。新版 class_review_batches.metrics 以对象存储 metrics、evolution、details，单独的明细索引不随汇总下发。旧评语入口 `/{job_id}/{metric}` 继续按汇总行下标分页，从业务库取评语。发布前校验快照、版本与标签索引、分类守恒及比例分母。只在通过后插入一个新批次，失败沿用原批次，按截止时刻和批次主键倒序读取。
 
-给上述汇总路径追加 `/{job_id}/details`，每页 20 项。kind 取 versions、issues、points 或 transfers。可选 assignment_id、version_number、issue、knowledge_id、outcome、page。返回 version、previous、following 等正式版本引用，隐藏点不显示点号。详情页根据 submission_id 和 version_number 通过原作业接口重新鉴权。示例为本班教师已有会话下的相对路径，替换班级与批次名后使用。
+给上述汇总路径追加 `/{job_id}/details`，每页 20 项。kind 取 versions、issues、points 或 transfers。可选 assignment_id、submission_id、version_number、issue、knowledge_id、outcome、page。学生名由业务端按当前页的提交编号和班级关联读取，不写入 Spark 快照。返回 version、previous、following 等正式版本引用，隐藏点不显示点号。详情页根据 submission_id 和 version_number 通过原作业接口重新鉴权。示例为本班教师已有会话下的相对路径，替换班级与批次名后使用。
 
 ```text
 GET /api/v1/campus/classes/201/review-metrics/{job_id}/details?kind=issues&version_number=1&issue=logic&outcome=same_issue
 GET /api/v1/campus/classes/201/review-metrics/{job_id}/details?kind=points&knowledge_id=duplicates&outcome=fixed&page=1
 GET /api/v1/campus/classes/201/review-metrics/{job_id}/details?kind=transfers&knowledge_id=duplicates&outcome=failed_again
+```
+
+### 从图表定位交版
+
+从教学班或已发布任务打开“退回问题分布”，选择“首次退回”，按“同类问题仍在”展开，进入 V1 → V2 对照。退回去向和测试点对按起始版本筛选，修复后的跨题情况按对应修复版本筛选，例如 V1 → V2 对应 V2 修复。全部相邻版本保留按后一版归组的连续两版指标。返回时沿用原批次与明细页码，主动读取最新批次时清空明细选择。
+
+在批次下查询某份作业首版到第二版的逐点变化，可使用下列相对路径。公开点返回编号，隐藏点只展示知识点和变化。代码与评语由原作业接口按当前权限读取。重判或晚到评语不会改变已发布的统计结果。
+
+```text
+GET /api/v1/campus/classes/201/review-metrics/{job_id}/details?kind=points&submission_id=2&version_number=1
 ```
 
 ## 隔离验收

@@ -21,6 +21,9 @@ export interface FeedbackResponse {
 
 export interface JudgeSummary {
   run_id: number
+  completed_at: string | null
+  test_set_version: string
+  public_results: Record<string, string>
   status: 'pending' | 'running' | 'completed' | 'failed'
   exit_type: 'passed' | 'wrong_answer' | 'runtime_error' | 'compile_error' | 'timeout' | 'resource_limit' | 'platform_error' | null
   queue_ms: number | null

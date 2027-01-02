@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError
 from app.models.campus import CampusMembership
-from app.models.judge import JudgeRun
+from app.models.judge import JudgeCaseResult, JudgeRun
 from app.models.project import Project
 from app.models.practice import PracticeAttempt, PracticeSession
 from app.models.submission import Feedback, Notification, Submission, SubmissionStatus, SubmissionVersion
@@ -47,6 +47,13 @@ class SubmissionRepository:
     def register_judge(self, version_id: int) -> None:
         from app.repositories.judge import JudgeRepository
         JudgeRepository(self._session).register(version_id)
+
+    def public_results(self, run_id: int, public_ids: list[str]) -> dict[str, str]:
+        return dict(self._session.execute(
+            select(JudgeCaseResult.test_id, JudgeCaseResult.result)
+            .where(JudgeCaseResult.run_id == run_id, JudgeCaseResult.test_id.in_(public_ids))
+            .order_by(JudgeCaseResult.test_id)
+        ).all())
 
     def latest_judge(self, version_id: int) -> JudgeRun | None:
         return self._session.scalar(select(JudgeRun).where(

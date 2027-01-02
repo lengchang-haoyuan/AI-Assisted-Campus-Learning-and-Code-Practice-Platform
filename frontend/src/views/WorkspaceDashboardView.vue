@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StudyWeek from '@/components/home/StudyWeek.vue'
 import { onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 
@@ -40,9 +41,8 @@ onMounted(() => {
     <WorkspaceNav />
     <header class="workspace-hero">
       <div>
-        <p class="page-kicker">Personal Workspace</p>
-        <h1>今天，从一件清晰的事开始</h1>
-        <p>{{ formatWorkspaceDate(selectedDate) }}的任务、学习投入和项目进度都在这里。</p>
+        <h1>我的桌面</h1>
+        <p>{{ formatWorkspaceDate(selectedDate) }} · 个人任务可手动完成，班级作业按提交状态自动更新。</p>
       </div>
       <RouterLink class="primary-command" to="/workspace/tasks">安排今日任务</RouterLink>
     </header>
@@ -112,6 +112,7 @@ onMounted(() => {
           </div>
         </section>
 
+        <StudyWeek />
         <section class="workspace-panel workspace-panel--projects" aria-labelledby="recent-projects-title">
           <div class="panel-title-row">
             <h2 id="recent-projects-title">最近项目</h2>
@@ -148,3 +149,9 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.workspace-hero h1 { font-size: 29px; }
+.workspace-dashboard-grid .workspace-panel--records { grid-column: auto; }
+.workspace-metric-grid { border-radius: 14px; box-shadow: none; }
+</style>

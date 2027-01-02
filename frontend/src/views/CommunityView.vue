@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import noticeboard from '@/assets/campus-studio/noticeboard.webp'
 import { ongoingPractice } from '@/api/practice'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -80,9 +81,8 @@ onMounted(() => {
   <div class="page-shell community-page">
     <header class="community-header">
       <div>
-        <p class="page-kicker">Campus Code Community</p>
-        <h1>校园代码社区</h1>
-        <p>发现同学们正在实践的真实项目，从技术标签进入共同兴趣。</p>
+        <h1>社区</h1>
+        <p>查看同学分享的项目、练习和学习记录。</p>
       </div>
       <div class="community-header__stat" aria-label="已发布项目数">
         <NumberRoller :value="communityStore.projectPage.total" />
@@ -94,6 +94,8 @@ onMounted(() => {
       </div>
     </header>
 
+    <div class="community-feed">
+    <div class="feed-list">
     <section class="community-filter" aria-labelledby="community-filter-title">
       <div class="panel-title-row">
         <h2 id="community-filter-title">按标签探索</h2>
@@ -157,5 +159,38 @@ onMounted(() => {
         下一页
       </button>
     </nav>
+    </div>
+    <aside>
+      <img :src="noticeboard" alt="" />
+      <div>
+        <h2>分享前，先检查公开内容</h2>
+        <p>提交申请前，请移除密钥、个人联系方式和未获授权的代码。项目通过审核后才会公开。</p>
+        <RouterLink to="/community/governance">查看审核进度 →</RouterLink>
+      </div>
+    </aside>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.community-feed { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 22px; align-items: start; }
+.feed-list, .community-feed aside { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+.feed-list { padding: 20px; }
+.feed-list .community-filter { padding: 0; margin: 0 0 12px; border: none; }
+.community-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.community-grid :deep(.community-card) { display: grid; grid-template-columns: minmax(0, 1fr) 108px; align-items: center; border: 0; border-radius: 0; border-top: 1px solid var(--line); }
+.community-grid :deep(.community-card__cover) { grid-column: 2; grid-row: 1; height: 84px; border-radius: 8px; }
+.community-grid :deep(.community-card__body) { padding-left: 0; }
+.community-grid :deep(:is(.community-card__actions, .community-card__footer, .project-card-details)) { grid-column: 1/-1; border: none; padding: 5px 0; }
+.community-feed aside { overflow: hidden; }
+.community-feed aside img { width: 100%; height: 165px; object-fit: cover; }
+.community-feed aside div { padding: 22px; }
+.community-feed h2 { font-size: 18px; }
+.community-feed aside p { font-size: 14px; color: var(--muted); line-height: 1.8; }
+.community-feed aside a { color: var(--mint-strong); font-weight: bold; }
+@media (max-width: 840px) {
+  .community-feed { grid-template-columns: minmax(0, 1fr); }
+  .community-grid :deep(.community-card) { grid-template-columns: minmax(0, 1fr); }
+  .community-grid :deep(.community-card__cover) { display: none; }
+}
+</style>

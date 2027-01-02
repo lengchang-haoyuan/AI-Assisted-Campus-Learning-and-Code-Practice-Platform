@@ -370,8 +370,10 @@ class TeachingService:
             raise PermissionDeniedError("仅本班任课教师可以查看退回问题")
         return self._repository.review_batch(class_id, job_id)
 
-    def review_summary(self, current_user: UserIdentity, class_id: int):
-        batch = self._review_batch(current_user, class_id)
+    def review_summary(self, current_user: UserIdentity, class_id: int, job_id: str | None = None):
+        batch = self._review_batch(current_user, class_id, job_id)
+        if job_id and batch is None:
+            raise ResourceNotFoundError("本班没有该统计批次")
         if batch is None:
             return None
         data = batch.metrics
@@ -385,12 +387,14 @@ class TeachingService:
                 "knowledge": knowledge if evolution else {}}
 
     @staticmethod
-    def _review_rows(data, kind, *, assignment_id=None, version_number=None, issue=None,
+    def _review_rows(data, kind, *, submission_id=None, assignment_id=None, version_number=None, issue=None,
                      knowledge_id=None, outcome=None):
         index = data["details"]
         versions = {v["version_id"]: v for v in index["versions"]}
         for item in index[kind]:
             version = versions[item["version_id"]]
+            if submission_id is not None and version["submission_id"] != submission_id:
+                continue
             if assignment_id is not None and version["assignment_id"] != assignment_id:
                 continue
             if version_number is not None and version["version_number"] != version_number:
@@ -416,6 +420,10 @@ class TeachingService:
                                   issue=item.get("issue"), knowledge_id=item.get("knowledge_id"),
                                   outcome=item.get("outcome"), test_id=test_id if test_id.startswith("P") else None))
             total += 1
+        if items:
+            names = self._repository.review_students(class_id, {i["version"]["submission_id"] for i in items})
+            for item in items:
+                item["student_username"] = names.get(item["version"]["submission_id"], "已停用账号")
         return dict(job_id=job_id, page=page, total=total, items=items)
 
     def review_examples(self, current_user: UserIdentity, class_id: int,

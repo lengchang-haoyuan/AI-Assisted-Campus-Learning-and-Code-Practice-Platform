@@ -2,7 +2,8 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import lostFoundCover from '@/assets/projects/lost-found-cover.png'
+import notebooks from '@/assets/campus-studio/books.webp'
+import '@/styles/campus-studio.css'
 import { getApiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 
@@ -47,14 +48,14 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <main class="auth-page is-register">
+  <main class="auth-page campus-studio is-register">
     <section class="auth-visual" aria-labelledby="register-product-title">
       <RouterLink class="app-brand auth-brand" to="/">ScholarHub</RouterLink>
       <div class="auth-visual__content">
-        <h1 id="register-product-title">从第一个项目开始，建立自己的校园实践档案。</h1>
-        <p>真实项目、清晰状态，以及下一步要做的事。</p>
+        <h1 id="register-product-title">创建你的实践档案</h1>
+        <p>加入教学班，记录每次提交和修改。</p>
       </div>
-      <img :src="lostFoundCover" alt="校园地图与定位图钉插画" />
+      <img :src="notebooks" alt="" />
     </section>
 
     <section class="auth-form-panel" aria-labelledby="register-title">
@@ -118,3 +119,16 @@ async function submit(): Promise<void> {
     </section>
   </main>
 </template>
+
+<style scoped>
+.auth-visual { background: var(--canvas); border-color: var(--line); }
+.auth-visual::after { display: none; }
+.auth-visual img { border-radius: 14px; border: none; box-shadow: none; }
+.auth-visual h1 { font-size: 30px; }
+@media (max-width: 840px) {
+  .is-register { grid-template-columns: minmax(0, 1fr); }
+  .auth-visual { padding: 20px; min-height: 0; }
+  .auth-visual img, .auth-visual__content { display: none; }
+  .auth-form-panel { padding: 24px; }
+}
+</style>

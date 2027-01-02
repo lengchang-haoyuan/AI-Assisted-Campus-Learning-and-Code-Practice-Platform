@@ -143,7 +143,7 @@ async function main() {
     const rejected = page.waitForResponse(response => response.url().endsWith('/auth/login'))
     await page.getByRole('button', { name: '登录', exact: true }).click()
     assert.equal((await rejected).status(), 401)
-    await page.getByRole('alert').waitFor()
+    await page.locator('.login-form .inline-alert[role="alert"]').waitFor()
     assert.equal(await page.evaluate(() => performance.timeOrigin), beforeWrongPassword)
 
     phase = '第二账号查询失败不显示旧报告'

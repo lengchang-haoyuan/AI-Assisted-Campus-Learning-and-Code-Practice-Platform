@@ -84,7 +84,19 @@ def validated_batch(manifest, tables, result):
         check_rate(row["fix_rate"], row["fixed"], row["failed_pairs"])
     check_counts(evolution["transfers"], index["transfers"], versions, "knowledge_id",
                  ("passed", "failed_again", "no_followup"))
+    observed_students = {}
+    for item in index["transfers"]:
+        if item["outcome"] == "no_followup":
+            continue
+        v = versions[item["version_id"]]
+        for assignment in (None, v["assignment_id"]):
+            for number in (None, v["version_number"]):
+                key = assignment, number, item["knowledge_id"]
+                observed_students.setdefault(key, set()).add(v["student_id"])
     for row in evolution["transfers"]:
+        key = row["assignment_id"], row["version_number"], row["knowledge_id"]
+        if row["observed_students"] is not None and row["observed_students"] != len(observed_students.get(key, ())):
+            raise ValueError("跨题可比较人数与明细不一致")
         if row["observed"] != row["failed_again"] + row["passed"] or row["repairs"] != row["observed"] + row["no_followup"]:
             raise ValueError("跨题观察数不一致")
         check_rate(row["recurrence_rate"], row["failed_again"], row["observed"])

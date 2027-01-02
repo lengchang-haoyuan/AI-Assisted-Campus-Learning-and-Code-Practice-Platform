@@ -251,6 +251,7 @@ onMounted(() => void loadAssignment())
           </div>
           <p>{{ ownSubmission.latest_version.summary }}</p>
           <JudgeSummary v-if="ownSubmission.latest_version.judge" :judge="ownSubmission.latest_version.judge" />
+          <p v-else-if="exerciseId" class="work-muted">该版本未进行正式判题</p>
           <aside v-if="ownSubmission.latest_version.feedback">
             <strong>教师意见</strong>
             <div v-if="ownSubmission.latest_version.feedback.decision === 'return'" class="work-tags">

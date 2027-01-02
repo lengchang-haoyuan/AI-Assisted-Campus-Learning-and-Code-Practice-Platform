@@ -5,6 +5,8 @@ import type {
   ClassMembershipStatus,
   PageResponse,
   ReviewExample,
+  ReviewDetailPage,
+  DetailKind,
   ReviewSummary,
   TeachingAssignmentCreateInput,
   TeachingAssignmentResponse,
@@ -14,8 +16,23 @@ import type {
   TeachingClassUpdateInput,
 } from '@/types/teaching'
 
-export async function getReviewSummary(classId: number): Promise<ReviewSummary | null> {
-  return (await apiClient.get<ReviewSummary | null>(`/campus/classes/${classId}/review-metrics`)).data
+export async function getReviewSummary(classId: number, job_id?: string): Promise<ReviewSummary | null> {
+  return (await apiClient.get<ReviewSummary | null>(`/campus/classes/${classId}/review-metrics`, { params: { job_id } })).data
+}
+
+export async function getReviewDetails(classId: number, job: string, params: {
+  kind: DetailKind
+  assignment_id?: number | null
+  version_number?: number | null
+  submission_id?: number
+  issue?: string
+  knowledge_id?: string
+  outcome?: string
+  page?: number
+}): Promise<ReviewDetailPage> {
+  return (await apiClient.get<ReviewDetailPage>(
+    `/campus/classes/${classId}/review-metrics/${encodeURIComponent(job)}/details`, { params },
+  )).data
 }
 
 export async function getReviewExamples(classId: number, job: string, metric: number, page: number): Promise<ReviewExample[]> {

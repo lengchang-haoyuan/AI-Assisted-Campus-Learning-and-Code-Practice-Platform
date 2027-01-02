@@ -36,10 +36,7 @@ def extract(session, class_id, job, cutoff=None):
     return final
 
 
-def calculate(spark, path):
-    for table, schema in (("versions", VERSION_SCHEMA), ("points", POINT_SCHEMA)):
-        data = spark.read.schema(schema).option("mode", "FAILFAST").json(str(path / f"{table}.jsonl"))
-        data.createOrReplaceTempView("review_" + table)
+def register_views(spark):
     for name in ("class_reviews.sql", "class_judging.sql"):
         parts = re.split(r"-- @view ([a-z_]+)\n", Path(__file__).with_name(name).read_text(encoding="utf8"))
         for view, sql in zip(parts[1::2], parts[2::2]):
@@ -48,6 +45,13 @@ def calculate(spark, path):
                         "knowledge_performance", "transfers"):
                 frame = frame.cache()
             frame.createOrReplaceTempView(view)
+
+
+def calculate(spark, path):
+    for table, schema in (("versions", VERSION_SCHEMA), ("points", POINT_SCHEMA)):
+        data = spark.read.schema(schema).option("mode", "FAILFAST").json(str(path / f"{table}.jsonl"))
+        data.createOrReplaceTempView("review_" + table)
+    register_views(spark)
 
     def rows(query):
         return [row.asDict() for row in spark.sql(query).collect()]

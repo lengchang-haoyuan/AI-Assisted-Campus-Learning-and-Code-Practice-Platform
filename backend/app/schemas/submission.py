@@ -122,6 +122,9 @@ class PublicFailure(BaseModel):
 
 
 class JudgeSummary(BaseModel):
+    test_set_version: str
+    completed_at: datetime | None
+    public_results: dict[str, str]
     run_id: int
     status: Literal["pending", "running", "completed", "failed"]
     exit_type: str | None

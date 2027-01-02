@@ -545,8 +545,10 @@ def verify_teaching(call, headers: list[dict], user_ids: list[int], project_id: 
     call("GET", submission_path, 404, headers=other_student)
     call("GET", submission_path, 404, headers=other_teacher)
     returned = call("POST", submission_path + "/versions/1/feedback", 201, headers=teacher, json={
+        "issues": ["other"],
         "expected_revision": v1["revision"], "decision": "return", "comment": "L4 请补充空字符串和中文测试。",
     })
+    assert returned["issues"] == ["other"]
     assert call("GET", submission_path, headers=student)["latest_version"]["status"] == "returned"
     notes = call("GET", "/notifications", headers=student)["items"]
     assert any(item["feedback_id"] == returned["id"] for item in notes)

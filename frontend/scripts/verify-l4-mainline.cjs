@@ -58,6 +58,10 @@ async function refreshed(page, route, ready) {
 
 async function verifyHistory(page, label) {
   await refreshed(page, `/campus/submissions/${fixture.submission_id}`, async () => {
+    if (label === '学生') {
+      await page.getByRole('heading', { name: '相邻版本对照', exact: true }).waitFor()
+      await page.getByRole('button', { name: '查看全部提交与历次反馈' }).click()
+    }
     await page.getByText('V2 · 已通过', { exact: true }).waitFor()
     await page.getByText('V1 · 已退回', { exact: true }).waitFor()
     assert.equal(await page.locator('.submission-version').count(), 2)
@@ -94,7 +98,7 @@ async function main() {
     await refreshed(student, '/analytics', async () => {
       const facts = student.locator('.analytics-report-facts .number-roller')
       await facts.first().waitFor()
-      assert.deepEqual(await facts.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), [
+      assert.deepEqual(await facts.allTextContents(), [
         String(fixture.report_facts.total_learning_minutes), String(fixture.report_facts.active_days),
         `${fixture.report_facts.task_completion_rate}%`,
       ])
@@ -146,7 +150,7 @@ async function main() {
       assert.equal(await viewer.getByText('L4 审核后私人变更', { exact: true }).count(), 0)
     })
     await viewer.goto(baseUrl + '/projects')
-    await viewer.getByRole('button', { name: '创建项目', exact: true }).first().click()
+    await viewer.getByRole('button', { name: '新建项目', exact: true }).click()
     const projectForm = viewer.locator('.project-form')
     await projectForm.getByLabel('项目名称', { exact: true }).fill('L4 参考社区后独立创建的项目')
     await projectForm.getByLabel('项目说明', { exact: true }).fill(`人工参考社区作品 #${fixture.project_id}；这是重新录入的独立虚构实践项目。`)

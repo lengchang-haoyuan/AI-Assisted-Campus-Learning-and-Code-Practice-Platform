@@ -5,12 +5,7 @@ import { ElInput } from 'element-plus'
 import 'element-plus/theme-chalk/el-input.css'
 import 'element-plus/theme-chalk/el-icon.css'
 
-import featuredCover from '@/assets/projects/featured-cover-720.webp'
-import featuredCoverSmall from '@/assets/projects/featured-cover-360.webp'
-import classroomCover from '@/assets/projects/classroom-cover-720.webp'
-import classroomCoverSmall from '@/assets/projects/classroom-cover-360.webp'
-import communityCover from '@/assets/projects/lost-found-cover-720.webp'
-import communityCoverSmall from '@/assets/projects/lost-found-cover-360.webp'
+import desk from '@/assets/campus-studio/research.webp'
 import brandMark from '@/assets/campus-studio/brand-mark.png'
 import '@/styles/campus-studio.css'
 import { getApiErrorMessage } from '@/api/errors'
@@ -27,27 +22,11 @@ const successMessage = ref<string | null>(null)
 const sliderToken = ref<string | null>(null)
 const showPassword = ref(false)
 const captcha = ref<InstanceType<typeof SliderCaptcha> | null>(null)
-const activeScene = ref(0)
 const formSurface = ref<HTMLElement | null>(null)
 const enteringWorkspace = ref(false)
 const busy = computed(() => authStore.loading || enteringWorkspace.value)
 let exitAnimation: Animation | undefined
 let disposed = false
-const scenes = [
-  { id: 'projects', label: '项目实践', image: featuredCover, small: featuredCoverSmall, height: 720, alt: '绿色文档与放大镜插画', title: '把灵感，写成自己的作品。', caption: '每一个认真开始的小项目，都有成长的可能。' },
-  { id: 'learning', label: '学习工作台', image: classroomCover, small: classroomCoverSmall, height: 541, alt: '学习空间插画', title: '按自己的节奏，积累进步。', caption: '今天的一点专注，会成为明天的底气。' },
-  { id: 'community', label: '校园代码社区', image: communityCover, small: communityCoverSmall, height: 720, alt: '校园地图与定位图钉插画', title: '好想法，值得和同学分享。', caption: '在校园里找到同行的人，一起探索更多可能。' },
-]
-
-async function changeScene(event: KeyboardEvent): Promise<void> {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  if (event.key === 'Home') activeScene.value = 0
-  else if (event.key === 'End') activeScene.value = scenes.length - 1
-  else activeScene.value = (activeScene.value + (event.key === 'ArrowRight' ? 1 : -1) + scenes.length) % scenes.length
-  await nextTick()
-  document.getElementById(`story-tab-${activeScene.value}`)?.focus()
-}
 
 onMounted(() => {
   if (typeof route.query.identifier === 'string') form.identifier = route.query.identifier
@@ -119,44 +98,12 @@ async function submit(): Promise<void> {
 
 <template>
   <main class="login-page campus-studio">
-    <header class="login-header">
-      <RouterLink class="app-brand" to="/"><img :src="brandMark" alt="" />ScholarHub</RouterLink>
-      <span>校园里的灵感，在这里生长。</span>
-    </header>
     <div class="login-body">
-      <section class="login-story" aria-labelledby="auth-product-title">
-        <h1 id="auth-product-title">把想法，<br />做成作品。</h1>
-        <p class="login-story__intro">从一个校园灵感开始，记录每一步学习与实践。</p>
-        <div class="story-tabs" role="tablist" aria-label="校园实践主题" @keydown="changeScene">
-          <span class="story-tabs__indicator" :style="{ transform: `translateX(${activeScene * 100}%)` }" aria-hidden="true" />
-          <button
-            v-for="(item, index) in scenes"
-            :id="`story-tab-${index}`"
-            :key="item.id"
-            type="button"
-            role="tab"
-            :aria-selected="activeScene === index"
-            aria-controls="story-panel"
-            :tabindex="activeScene === index ? 0 : -1"
-            @click="activeScene = index"
-          >{{ item.label }}</button>
-        </div>
-        <figure id="story-panel" class="story-panel" role="tabpanel" :aria-labelledby="`story-tab-${activeScene}`">
-          <div class="story-art">
-            <img v-for="(item, index) in scenes" :key="item.id" :class="{ 'is-current': activeScene === index }" :src="item.image" :srcset="`${item.small} 360w, ${item.image} 720w`" sizes="(max-width: 800px) 360px, 480px" width="720" :height="item.height" :alt="activeScene === index ? item.alt : ''" :aria-hidden="activeScene !== index" :fetchpriority="index === 0 ? 'high' : 'auto'" />
-          </div>
-          <figcaption>
-            <div v-for="(item, index) in scenes" :key="item.id" class="story-caption" :class="{ 'is-current': activeScene === index }" :aria-hidden="activeScene !== index">
-              <strong>{{ item.title }}</strong>
-              <span>{{ item.caption }}</span>
-            </div>
-          </figcaption>
-        </figure>
-      </section>
-
+      <img class="login-desk" :src="desk" alt="" />
       <section ref="formSurface" class="login-form-surface" aria-labelledby="login-title">
-        <h2 id="login-title">登录 ScholarHub</h2>
-        <p class="login-form-intro">欢迎回来，继续你的学习与实践。</p>
+        <RouterLink class="app-brand" to="/"><img :src="brandMark" alt="" />ScholarHub</RouterLink>
+        <h1 id="login-title">欢迎回来</h1>
+        <p class="login-form-intro">登录后继续你的学习与实践。</p>
 
         <form class="login-form" :aria-busy="busy" novalidate @submit.prevent="submit">
           <Transition name="feedback">
@@ -226,44 +173,31 @@ async function submit(): Promise<void> {
         <RouterLink class="login-reset" to="/reset-password">重置密码</RouterLink>
       </section>
     </div>
-    <footer class="login-footer"><span>ScholarHub · 学习与代码实践</span><span>保持好奇，持续创造。</span></footer>
+
   </main>
 </template>
 
 <style scoped>
 .login-page {
-  --ink: #193b2d;
-  --muted: #586b60;
-  --canvas: #f2f5f2;
-  --login-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  min-height: 100svh;
-  background: var(--canvas);
-  color: var(--ink);
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  --login-ease: ease-out;
 }
-.login-header { max-width: 1320px; min-height: 88px; margin: 0 auto; padding: 22px 48px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.login-header .app-brand { font-size: 25px; }
-.login-header > span { color: var(--muted); font-size: 13px; }
-.login-body { max-width: 1260px; min-height: calc(100svh - 152px); padding: 36px 48px 48px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 64px; align-items: center; }
-.login-story { min-width: 0; }
-.login-story h1 { font-size: clamp(42px, 4.2vw, 60px); line-height: 1.15; font-weight: 700; letter-spacing: -.03em; margin: 0 0 20px; animation: title-arrive 480ms var(--login-ease); }
-.login-story__intro { color: var(--muted); font-size: 15px; line-height: 1.8; margin: 0 0 28px; animation: title-arrive 520ms var(--login-ease); }
-.story-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: relative; padding: 4px; background: #e5ece6; border-radius: 12px; max-width: 480px; margin-bottom: 20px; isolation: isolate; }
-.story-tabs__indicator { position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); background: #fff; border-radius: 9px; transition: transform 340ms var(--login-ease); }
-.story-tabs button { border: 0; background: transparent; min-height: 44px; padding: 6px 8px; color: var(--muted); font-size: 13px; cursor: pointer; border-radius: 9px; transition: color 160ms ease; }
-.story-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 700; }
-.story-tabs button:hover { color: var(--ink); }
-.story-panel { margin: 0; max-width: 480px; }
-.story-art { position: relative; width: 100%; aspect-ratio: 1.45; overflow: hidden; border-radius: 18px; background: #e3ece3; animation: artwork-arrive 550ms var(--login-ease); }
-/* 保留三层图片，使连续快速切换从当前画面继续，不排队播放进出动画。 */
-.story-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: translateX(12px) scale(1.025); transition: opacity 300ms ease, transform 400ms var(--login-ease); pointer-events: none; }
-.story-art img.is-current { opacity: 1; transform: none; }
-.story-panel figcaption { display: grid; padding-top: 18px; }
-.story-caption { grid-area: 1 / 1; display: grid; align-content: start; gap: 7px; opacity: 0; transform: translateY(5px); transition: opacity 220ms ease, transform 300ms var(--login-ease); pointer-events: none; }
-.story-caption.is-current { opacity: 1; transform: none; }
-.story-caption strong { font-size: 16px; font-weight: 600; }
-.story-caption span { font-size: 13px; line-height: 1.7; color: var(--muted); }
-.login-form-surface { width: 100%; max-width: 460px; padding: 40px 36px 30px; justify-self: end; border-radius: 22px; background: #fff; animation: form-arrive 460ms var(--login-ease); }
-.login-form-surface h2 { font-size: 28px; line-height: 1.3; letter-spacing: -.02em; margin: 0 0 10px; font-weight: 600; }
+.login-body {
+  width: min(960px, 100%);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.login-desk { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.login-form-surface { min-width: 0; padding: 36px 48px; }
+.login-form-surface .app-brand { width: 100%; justify-content: center; margin-bottom: 24px; font-size: 23px; }
+.login-form-surface h1 { margin: 0; font-size: 28px; }
 .login-form-intro { color: var(--muted); font-size: 14px; line-height: 1.8; margin-bottom: 26px; }
 .login-form { display: grid; gap: 16px; }
 .login-field { display: grid; gap: 8px; }
@@ -278,7 +212,7 @@ async function submit(): Promise<void> {
 .login-form .field-error:not(:empty) { animation: feedback-arrive 160ms ease; }
 .login-form :deep(.slider-captcha__track) { border-radius: 10px; background: #f2f5f2; }
 .login-form :deep(.slider-captcha.is-verified .slider-captcha__label) { animation: feedback-arrive 200ms ease; }
-.login-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px 20px; border: 0; border-radius: 12px; background: var(--ink); color: white; font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color 160ms ease, transform 140ms var(--login-ease); }
+.login-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px 20px; border: 0; border-radius: 7px; background: var(--mint-strong); color: white; font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color 160ms ease, transform 140ms var(--login-ease); }
 .login-submit:hover:not(:disabled) { background: #275a43; }
 .login-submit:active:not(:disabled) { transform: scale(.98); }
 .login-submit:disabled { opacity: .8; }
@@ -290,40 +224,19 @@ async function submit(): Promise<void> {
 .login-switch a { color: var(--ink); font-weight: 600; margin-left: 8px; text-underline-offset: 4px; }
 .login-switch a:hover, .login-reset:hover { text-decoration: underline; }
 .login-reset { display: flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; margin: 4px auto 0; padding: 8px; color: var(--muted); font-size: 13px; }
-.login-footer { max-width: 1320px; min-height: 64px; margin: 0 auto; padding: 18px 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
+
 .feedback-enter-active, .feedback-leave-active { transition: opacity 160ms ease; }
 .feedback-enter-from, .feedback-leave-to { opacity: 0; }
-@keyframes title-arrive { from { opacity: .75; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes artwork-arrive { from { opacity: .8; transform: scale(.98); } to { opacity: 1; transform: none; } }
-@keyframes form-arrive { from { opacity: .85; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
 @keyframes feedback-arrive { from { opacity: 0; } to { opacity: 1; } }
 @keyframes login-spin { to { transform: rotate(360deg); } }
-@media (max-width: 1100px) {
-  .login-body { gap: 36px; padding-right: 32px; padding-left: 32px; }
-  .login-form-surface { padding: 32px 24px 24px; }
-}
-@media (max-width: 800px) {
-  .login-header { min-height: 76px; padding: 18px 24px; }
-  .login-header > span { display: none; }
-  .login-body { max-width: 520px; min-height: calc(100svh - 140px); display: flex; flex-direction: column; gap: 28px; padding: 12px 24px 24px; }
-  .login-form-surface { order: 0; max-width: none; padding: 28px 24px 20px; }
-  .login-story { order: 1; width: 100%; padding: 12px 8px 0; }
-  .login-story h1 { font-size: 28px; margin-bottom: 12px; }
-  .login-story h1 br { display: none; }
-  .login-story__intro { margin-bottom: 0; font-size: 14px; }
-  .story-tabs, .story-panel { display: none; }
-  .login-footer { padding: 16px 24px; font-size: 11px; }
-}
-@media (max-width: 380px) {
-  .login-header { padding: 16px; }
-  .login-body { padding: 8px 16px 24px; }
-  .login-form-surface { padding: 24px 18px 18px; border-radius: 16px; }
-  .login-form-surface h2 { font-size: 24px; }
-  .login-story h1 { font-size: 24px; }
-  .login-footer { flex-wrap: wrap; padding: 16px; }
+@media (max-width: 780px) {
+  .login-page { padding: 16px; }
+  .login-body { max-width: 480px; grid-template-columns: minmax(0, 1fr); }
+  .login-desk { display: none; }
+  .login-form-surface { padding: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .login-page *, .login-page *::before, .login-page *::after { animation: none !important; transition: none !important; }
-  .story-art img, .story-caption, .login-submit:active:not(:disabled), .login-submit:hover .login-submit__arrow { transform: none; }
+  .login-page *, .login-page :deep(*) { animation: none !important; transition: none !important; }
 }
 </style>

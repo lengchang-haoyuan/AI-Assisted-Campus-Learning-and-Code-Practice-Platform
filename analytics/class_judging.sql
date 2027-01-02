@@ -70,15 +70,15 @@ WITH repaired AS (
     ON a.next_id = b.version_id AND a.knowledge_id = b.knowledge_id
   WHERE a.pair_state = 'matched' AND NOT a.passed AND b.passed
 ), observed AS (
-  SELECT r.assignment_id, r.submission_id, r.version_number, r.version_id, r.failed_id, r.knowledge_id,
+  SELECT r.student_id, r.assignment_id, r.submission_id, r.version_number, r.version_id, r.failed_id, r.knowledge_id,
          min(named_struct('at', f.submitted_at, 'id', f.version_id, 'passed', f.passed)) AS following
   FROM repaired r LEFT JOIN knowledge_performance f
     ON r.class_id = f.class_id AND r.student_id = f.student_id AND r.knowledge_id = f.knowledge_id
    AND r.template_id <> f.template_id AND r.language = f.language
    AND (f.submitted_at, f.version_id) > (r.submitted_at, r.version_id)
-  GROUP BY r.assignment_id, r.submission_id, r.version_number, r.version_id, r.failed_id, r.knowledge_id
+  GROUP BY r.student_id, r.assignment_id, r.submission_id, r.version_number, r.version_id, r.failed_id, r.knowledge_id
 )
-SELECT assignment_id, submission_id, version_number, version_id, failed_id, knowledge_id,
+SELECT student_id, assignment_id, submission_id, version_number, version_id, failed_id, knowledge_id,
        following.id AS next_id,
        CASE WHEN following.id IS NULL THEN 'no_followup'
             WHEN following.passed THEN 'passed' ELSE 'failed_again' END AS outcome
@@ -87,6 +87,7 @@ FROM observed
 -- @view transfer_metrics
 WITH totals AS (
   SELECT assignment_id, version_number, knowledge_id, count(*) AS repairs,
+         count(DISTINCT CASE WHEN outcome <> 'no_followup' THEN student_id END) AS observed_students,
          count_if(outcome = 'failed_again') AS failed_again,
          count_if(outcome = 'passed') AS passed, count_if(outcome = 'no_followup') AS no_followup
   FROM transfers

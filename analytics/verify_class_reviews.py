@@ -67,10 +67,11 @@ def seed(db, sample, cutoff):
         db.flush()
     rows = teacher_rows()
     # 8、10 修复了筛选题。9 为第二阶段脱敏运行，11 只有编译错误。
-    # 12 换测试集，13 只有平台故障。其余逐点表现为算法验证合成数据。
+    # 12 重交同一保存记录但换测试集，13 只有平台故障。其余逐点表现为算法验证合成数据。
+    # 82 修复后、91 再次失败前，先遇到另一语言的 181 和必要点运行异常的 182。
     for sid, minute, size in [(8, 12, 2), (9, 24, 2), (10, 15, 2), (11, 26, 1),
                               (12, 32, 2), (13, 40, 1), (14, 90, 1),
-                              (15, 45, 2), (16, 52, 1), (17, 52, 1)]:
+                              (15, 45, 2), (16, 52, 1), (17, 52, 1), (18, 18, 2)]:
         for i in range(1, size + 1):
             rows.append(version(sid, i, "return" if i < size else None, ["other"] if i < size else [],
                                 minute=minute + i * 2))
@@ -93,9 +94,10 @@ def seed(db, sample, cutoff):
         if key == 32:
             decision, reviewed = "accept", cutoff + timedelta(seconds=1)
         task = "py-below" if sid in (8, 10, 12, 15) else "py-trim-total"
-        meta = dict(template_id=task, template_version="1.0", language="java")
+        meta = dict(template_id=task, template_version="1.0", language="python" if key == 181 else "java")
+        attempt = 121 if key == 122 else key
         db.add(SubmissionVersion(id=key, submission_id=sid, version_number=n, request_key=f"test-{key}",
-                request_payload={"practice_attempt_id": f"attempt-{key}"} if sid >= 8 else {},
+                request_payload={"practice_attempt_id": f"attempt-{attempt}"} if sid >= 8 else {},
                 practice_snapshot=dict(meta, code="private-marker") if sid >= 8 else None,
                 status={None: "submitted", "accept": "accepted", "return": "returned"}[decision],
                 summary="private-marker", submitted_at=submitted, reviewed_at=reviewed))
@@ -130,7 +132,11 @@ def seed(db, sample, cutoff):
                      151: {"H02"}, 171: {"P01"}}.get(key, set())
             cases = [dict(test_id=k, result="wrong_answer" if k in wrong else "passed", elapsed_ms=1)
                      for k in point_labels(task, "1.0", "1")]
-            run(key, when, "wrong_answer" if wrong else "passed", cases, "2" if key == 122 else "1")
+            exit_type = "wrong_answer" if wrong else "passed"
+            if key == 182:
+                exit_type = "runtime_error"
+                next(p for p in cases if p["test_id"] == "P01")["result"] = exit_type
+            run(key, when, exit_type, cases, "2" if key == 122 else "1")
             if key == 82:
                 run(800, when - timedelta(seconds=1), "compile_error", [])
                 run(801, when + timedelta(seconds=1), "platform_error", [])
@@ -171,10 +177,14 @@ def check_api(engine, job):
     assert len(get(f"/{job}/{metric}")) == 4
     evolution = summary["evolution"]
     whole = evolution["versions"][0]
-    assert (whole["linked_saves"], whole["runs"], whole["versions"]) == (14, 16, 28), whole
+    assert (whole["linked_saves"], whole["runs"], whole["versions"]) == (15, 18, 30), whole
+    reused = next(v for v in evolution["versions"] if v["assignment_id"] == 412 and v["version_number"] is None)
+    assert (reused["linked_saves"], reused["versions"], reused["runs"]) == (1, 2, 2)
     assert whole["platform_failures"] == whole["compile_failures"] == 2
     assert whole["compile_error"] == whole["platform_error"] == whole["incomparable"] == 1
     transfer = evolution["transfers"][0]
+    assert transfer["observed_students"] == 1 and transfer["observed"] == 2
+    assert get("?job_id=previous")["job_id"] == "previous"
     assert transfer["knowledge_id"] == "duplicates" and transfer["repairs"] == 3
     assert (transfer["failed_again"], transfer["passed"], transfer["no_followup"], transfer["recurrence_rate"]) == (1, 1, 1, .5)
     point = next(p for p in evolution["points"] if p["knowledge_id"] == "duplicates"
@@ -182,12 +192,18 @@ def check_api(engine, job):
     # 三条筛选题各修一处，去极值题两处修复、一处仍错、一处退步。
     assert [point[k] for k in ("fixed", "still_failed", "regressed", "kept_pass", "fix_rate")] == [5, 1, 1, 3, 5/6], point
     base = f"/{job}/details?kind="
-    assert len(get(base+"versions&page=2")["items"]) == 8
+    assert len(get(base+"versions&page=2")["items"]) == 10
+    switched = get(base+"versions&assignment_id=418&version_number=1")["items"][0]["version"]
+    assert switched["pair_state"] == "different" and get(base+"points&assignment_id=418")["total"] == 0
     assert get(base+"issues&issue=logic&version_number=1&outcome=pending")["total"] == 1
     detail = get(base+"transfers&knowledge_id=duplicates&outcome=failed_again")["items"][0]
     assert [detail[k]["version_id"] for k in ("previous", "version", "following")] == [81, 82, 91]
     assert get(base+"transfers&outcome=passed")["items"][0]["following"]["version_id"] == 161
-    assert "H01" not in str(get(base+"points"))
+    cases = get(base+"points&submission_id=9&version_number=1")
+    assert cases["total"] == 7 and "H01" not in str(cases)
+    assert all(item["student_username"] and item["version"]["submission_id"] == 9 for item in cases["items"])
+    get("", 2, 404)
+    get("", 3, 403)
     get(base+"versions", 2, 404)
     get(base+"issues", 3, 403)
     get("", 5, 403)

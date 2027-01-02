@@ -158,6 +158,7 @@ class TransferMetric(ReviewScope):
     passed: int
     no_followup: int
     observed: int
+    observed_students: int | None = None
     recurrence_rate: float | None
 
 
@@ -193,6 +194,7 @@ class ReviewVersion(BaseModel):
 
 
 class ReviewDetail(BaseModel):
+    student_username: str
     version: ReviewVersion
     previous: ReviewVersion | None = None
     following: ReviewVersion | None = None

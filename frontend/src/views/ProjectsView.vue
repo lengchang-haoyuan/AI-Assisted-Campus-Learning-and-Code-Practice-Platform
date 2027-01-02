@@ -26,9 +26,12 @@ const submitError = ref<string | null>(null)
 const searchQuery = computed(() =>
   typeof route.query.q === 'string' ? route.query.q.trim().toLowerCase() : '',
 )
+const language = ref('')
+const languages = computed(() => [...new Set(projectStore.projects.map(item => item.language).filter((value): value is string => !!value))])
 const visibleProjects = computed(() => {
-  if (!searchQuery.value) return projectStore.projects
   return projectStore.projects.filter((project) => {
+    if (language.value && project.language !== language.value) return false
+    if (!searchQuery.value) return true
     const searchText = [
       project.name,
       project.description,
@@ -47,6 +50,7 @@ const visibleProjects = computed(() => {
 
 async function loadProjects(): Promise<void> {
   try {
+    language.value = ''
     await projectStore.fetchProjects({ page: pageNumber.value, pageSize: 12 })
   } catch {
     // Store 已保存可重试的用户提示。
@@ -105,7 +109,7 @@ onMounted(() => {
     <header class="page-header">
       <div>
         <h1>项目库</h1>
-        <p>按页查看项目；顶部筛选仅匹配当前页的项目或技术栈。</p>
+        <p>从项目进入练习，或创建自己的项目。</p>
       </div>
       <button class="primary-command" type="button" @click="editorOpen = !editorOpen">
         {{ editorOpen ? '收起创建表单' : '新建项目' }}
@@ -126,6 +130,14 @@ onMounted(() => {
       />
     </section>
 
+    <div class="project-filters">
+      <nav aria-label="本页项目语言">
+        <button type="button" :aria-pressed="!language" @click="language = ''">全部</button>
+        <button v-for="item in languages" :key="item" type="button" :aria-pressed="language === item" @click="language = item">{{ item }}</button>
+      </nav>
+      <input type="search" aria-label="筛选本页项目或技术栈" placeholder="筛选本页项目或技术栈" :value="route.query.q || ''"
+        @input="router.replace({ query: { ...route.query, q: ($event.target as HTMLInputElement).value || undefined } })" />
+    </div>
     <div v-if="searchQuery" class="search-result-bar">
       <span>“{{ route.query.q }}”的当前页筛选结果：{{ visibleProjects.length }} 个</span>
       <RouterLink to="/projects">清除筛选</RouterLink>
@@ -154,7 +166,7 @@ onMounted(() => {
     </section>
 
     <section v-else class="empty-state wide-empty-state">
-      <h2>{{ searchQuery ? '当前页没有匹配项目' : '还没有项目' }}</h2>
+      <h2>{{ searchQuery || language ? '当前页没有匹配项目' : '还没有项目' }}</h2>
       <p>{{ searchQuery ? '可调整筛选词，或切换分页继续查找。' : '创建第一个项目，开始记录代码实践。' }}</p>
       <button v-if="!searchQuery" class="primary-command" type="button" @click="editorOpen = true">
         创建项目
@@ -180,3 +192,11 @@ onMounted(() => {
     </nav>
   </div>
 </template>
+
+<style scoped>
+.project-filters, .project-filters nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.project-filters { justify-content: space-between; margin-bottom: 20px; }
+.project-filters button { background: transparent; border: none; border-bottom: 3px solid transparent; color: var(--muted); padding: 10px 8px; overflow-wrap: anywhere; }
+.project-filters button[aria-pressed="true"] { color: var(--mint-strong); font-weight: 700; border-color: currentColor; }
+.project-filters input { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; width: min(100%, 280px); }
+</style>

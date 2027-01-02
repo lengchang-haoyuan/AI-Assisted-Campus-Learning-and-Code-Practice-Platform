@@ -28,6 +28,7 @@ const props = defineProps<{
   ariaLabel: string
 }>()
 
+const emit = defineEmits<{ selectBar: [index: number] }>()
 const chartElement = ref<HTMLDivElement | null>(null)
 let chart: EChartsType | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -40,7 +41,10 @@ function renderChart(): void {
     rendered = false
     return
   }
-  chart ??= init(chartElement.value, undefined, { renderer: 'canvas' })
+  if (!chart) {
+    chart = init(chartElement.value, undefined, { renderer: 'canvas' })
+    chart.on('click', 'series.bar', event => emit('selectBar', event.dataIndex))
+  }
   // 保留全量替换以清除旧系列；已有图更新时直接显示最终值。
   const option = { ...props.option, animation: !reducedMotion.matches && !rendered && props.option.animation !== false }
   chart.setOption(option, { notMerge: true })

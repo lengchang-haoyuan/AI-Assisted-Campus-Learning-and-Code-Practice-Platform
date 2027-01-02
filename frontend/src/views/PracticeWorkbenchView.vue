@@ -4,6 +4,9 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { useAuthStore } from '@/stores/auth'
 import { usePracticeWorkbench } from '@/composables/usePracticeWorkbench'
 import { availableActions, canSubmit, isGuidance, parseSubmission, PRACTICE_STATUS } from '@/domain/practice'
+import { listAssignmentSubmissions } from '@/api/submissions'
+import type { SubmissionResponse } from '@/types/submission'
+import DraftComparison from '@/components/DraftComparison.vue'
 import PracticePythonEditor from '@/components/PracticePythonEditor.vue'
 import PracticeFeedbackPanel from '@/components/PracticeFeedbackPanel.vue'
 import { languageLabel, type PracticeAction, type PracticeLanguage } from '@/types/practice'
@@ -14,6 +17,27 @@ const w = usePracticeWorkbench()
 const CodeEditor = defineAsyncComponent(() => import('@/components/PythonCodeEditor.vue'))
 const assignmentId = computed(() => Number(route.query.assignment) || null)
 const { project, context, templates, session, history, page, loading, localBusy, modelBusy, error, notice, selectedAttemptId, selectedAttempt, selectedCurrent } = w
+const previous = ref<SubmissionResponse>()
+const historyUnavailable = ref(false)
+watch([assignmentId, () => session.value?.id], async ([id, sessionId], _, onCleanup) => {
+  previous.value = undefined
+  historyUnavailable.value = false
+  if (!id || !sessionId) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const page = await listAssignmentSubmissions(id)
+    if (!active) return
+    const task = session.value?.template
+    previous.value = page.items.find(row => {
+      const snapshot = row.latest_version.practice_snapshot
+      return row.is_owner && row.assignment_id === id && snapshot && task &&
+        snapshot.template_id === task.template_id && snapshot.template_version === task.template_version
+    })
+  } catch {
+    if (active) historyUnavailable.value = true
+  }
+}, { immediate: true })
 const code = ref(''), output = ref(''), selfStatement = ref('unset'), editing = ref(false), reviewed = ref(false)
 const formError = ref<string | null>(null), copyNotice = ref<string | null>(null)
 const declarationReset = ref(false)
@@ -70,7 +94,7 @@ watch(code, () => {
   selfStatement.value = 'unset'
   declarationReset.value = true
 }, { flush: 'sync' })
-watch(() => [route.params.id, route.query.session, auth.token], () => {
+watch([() => route.params.id, () => route.query.session, () => auth.token], () => {
   drafts.value = {}
   resetEditor()
   void w.load(auth.token ? Number(route.params.id) : 0, typeof route.query.session === 'string' ? route.query.session : undefined)
@@ -108,7 +132,10 @@ async function submit(): Promise<void> {
   formError.value = null
   try {
     const declared = parseSubmission(code.value, output.value)
-    if (await w.submit({ language: language.value, code: code.value, declared_output: declared, self_statement: selfStatement.value === 'unset' ? null : selfStatement.value === 'true' })) resetEditor()
+    if (await w.submit({ language: language.value, code: code.value, declared_output: declared, self_statement: selfStatement.value === 'unset' ? null : selfStatement.value === 'true' })) {
+      resetEditor()
+      if (route.query.edit) await router.replace({ query: { ...route.query, edit: undefined } })
+    }
   } catch (cause: unknown) { formError.value = cause instanceof Error ? cause.message : '提交材料格式无效。' }
 }
 async function act(kind: PracticeAction): Promise<void> {
@@ -126,19 +153,22 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <section class="page-shell practice-page">
+  <section class="page-shell practice-page" :class="{ 'is-editing': editing }">
     <RouterLink v-if="assignmentId" class="back-link" :to="`/campus/assignments/${assignmentId}`">← 返回班级作业</RouterLink>
     <RouterLink v-else class="back-link" :to="`/projects/${route.params.id}/ai`">练习资料</RouterLink>
     <RouterLink v-if="project?.practice_template_id" class="back-link" to="/projects">返回项目库</RouterLink>
-    <header class="page-header"><div><h1>{{ project?.name ?? '项目' }} · 实践工作台</h1><p>先保存练习版本，再选择要交给教师的代码。Python 可在浏览器中自测。</p></div></header>
+    <header class="page-header"><div><h1>{{ editing && session ? session.template.title : (project?.name ?? '项目') + ' · 实践工作台' }}</h1><p>Python 本地自测只运行公开样例。保存后选定一版，回到作业确认提交，再查看正式判题和教师评阅。</p></div></header>
     <div v-if="loading && !project" class="practice-loading" role="status">正在载入本人实践记录…</div>
     <p v-if="error" class="inline-alert is-error" role="alert">{{ error }}<button type="button" class="text-command" @click="w.load(Number(route.params.id), typeof route.query.session === 'string' ? route.query.session : undefined)">重新载入</button></p>
     <p v-if="notice" class="practice-notice" role="status">{{ notice }}</p>
     <template v-if="project">
-      <section class="practice-session-bar" aria-label="实践会话选择">
+      <details class="session-fold" :open="!editing">
+        <summary>实践历史与会话</summary>
+        <section class="practice-session-bar" aria-label="实践会话选择">
         <label class="field"><span>实践历史</span><select :value="session?.id ?? ''" :disabled="busy" @change="router.push({ query: { assignment: route.query.assignment, session: ($event.target as HTMLSelectElement).value } })"><option v-if="!history.length && !session" value="">暂无会话</option><option v-if="session && !history.some(item => item.id === session?.id)" :value="session.id">当前打开的会话（不在本页）</option><option v-for="item in history" :key="item.id" :value="item.id">{{ item.template.title }} v{{ item.template_version }} · {{ time(item.created_at) }} · {{ PRACTICE_STATUS[item.status] }} · 资料 v{{ item.context_version }}</option></select></label>
         <div class="practice-actions"><button class="secondary-command" :disabled="busy || page === 1" @click="w.historyPage(page - 1)">上一页</button><button class="secondary-command" :disabled="busy || history.length < 20" @click="w.historyPage(page + 1)">下一页</button></div>
-      </section>
+        </section>
+      </details>
       <section v-if="!project.practice_template_id || !session || session.status === 'completed' || session.status === 'cancelled'" class="practice-session-bar" aria-label="新建实践">
         <label v-if="!project.practice_template_id" class="field"><span>选择新实践题目</span>
           <select v-model="selectedIndex" :disabled="busy || editing">
@@ -159,20 +189,29 @@ async function copy(): Promise<void> {
         <p v-else>暂无可选题目。</p>
       </section>
       <template v-else>
-        <section class="practice-target" aria-label="当前目标与下一动作"><div><h2>{{ session.template.title }}</h2><p>{{ session.template.steps.find(item => item.step_key === session?.current_step_key)?.goal }}</p></div><span class="practice-status">{{ PRACTICE_STATUS[session.status] }}</span></section>
-        <ol class="practice-steps" aria-label="操作步骤"><li :aria-current="session.current_step_key === 'understand' ? 'step' : undefined">理解题目</li><li :aria-current="session.current_step_key === 'implement' && session.status !== 'completed' ? 'step' : undefined">自行实现与审阅</li><li :aria-current="session.status === 'completed' ? 'step' : undefined">本次实践结束</li></ol>
+        <section v-if="!editing" class="practice-target" aria-label="当前目标与下一动作"><div><h2>{{ session.template.title }}</h2><p>{{ session.template.steps.find(item => item.step_key === session?.current_step_key)?.goal }}</p></div><span class="practice-status">{{ PRACTICE_STATUS[session.status] }}</span></section>
+        <ol v-if="!editing" class="practice-steps" aria-label="操作步骤"><li :aria-current="session.current_step_key === 'understand' ? 'step' : undefined">理解题目</li><li :aria-current="session.current_step_key === 'implement' && session.status !== 'completed' ? 'step' : undefined">自行实现与审阅</li><li :aria-current="session.status === 'completed' ? 'step' : undefined">本次实践结束</li></ol>
         <div class="practice-layout">
           <section class="practice-task practice-paper" aria-labelledby="practice-task-title">
-            <h2 id="practice-task-title">任务与提交物</h2>
+            <h2 id="practice-task-title">题目要求</h2>
             <code>{{ session.template.languages?.[displayLanguage].signature ?? session.template.function_signature }}</code>
             <p>{{ taskText }}</p>
+            <div v-if="previous" class="last-review">
+              <RouterLink :to="`/campus/submissions/${previous.id}`">上次提交 V{{ previous.latest_version_number }} · {{ previous.latest_version.status === 'returned' ? '退回修改' : previous.latest_version.status === 'accepted' ? '已通过' : '待评阅' }} →</RouterLink>
+              <p v-if="previous.latest_version.feedback">教师评语 · {{ previous.latest_version.feedback.comment }}</p>
+              <small v-if="previous.latest_version.judge?.status === 'completed'">正式判题 · 通过 {{ previous.latest_version.judge.passed }} / {{ previous.latest_version.judge.total }}</small>
+              <small v-else-if="previous.latest_version.judge">{{ previous.latest_version.judge.status === 'failed' ? '正式判题异常' : '等待正式判题结果' }}</small>
+              <small v-else>该版本未进行正式判题</small>
+            </div>
+            <p v-else-if="historyUnavailable" role="alert">暂时无法读取上次班级提交。</p>
+            <details :open="!editing"><summary>输入输出约定</summary>
             <dl>
               <div v-for="(description, name) in session.template.output_contract" :key="name">
                 <dt>{{ name }}</dt><dd>{{ description }}</dd>
               </div>
-            </dl>
+            </dl></details>
             <details v-if="session.template.hint"><summary>查看提示</summary><p>{{ session.template.hint }}</p></details>
-            <details :open="!!session.template.public_output_vectors[0]?.args">
+            <details :open="!editing && !!session.template.public_output_vectors[0]?.args">
               <summary>公开自测参考 {{ session.template.public_output_vectors.map(v => v.test_id).join(' / ') }}</summary>
               <p v-if="displayLanguage === 'python'">编写代码后选择「测试公开样例」，即可对照实际返回值。</p>
               <section v-for="vector in session.template.public_output_vectors" :key="vector.test_id">
@@ -196,6 +235,7 @@ async function copy(): Promise<void> {
               <p v-if="session.status === 'running'" class="muted-copy">只有操作超期后才能恢复；服务端会核对租约。</p>
             </section>
             <form v-if="editing && canSubmit(session)" class="practice-paper practice-editor" @submit.prevent="submit">
+              <div class="editor-commands">
               <label v-if="session.template.languages" class="field">
                 <span>解题语言</span>
                 <select :value="language" :disabled="busy" @change="switchLanguage">
@@ -203,12 +243,16 @@ async function copy(): Promise<void> {
                   <option value="java">Java</option>
                 </select>
               </label>
+              <button class="primary-command" type="submit" :disabled="busy || !code.trim() || code.length > 12000">{{ localBusy ? '正在保存…' : assignmentId ? '保存代码，准备交作业' : '保存为新的提交' }}</button>
+              </div>
               <section v-if="language === 'java'" class="python-editor" aria-label="Java 代码">
                 <h2>Solution.java</h2>
-                <CodeEditor v-model="code" language="java" :disabled="busy" />
+                <DraftComparison :previous="previous" language="java">
+                  <CodeEditor v-model="code" language="java" :disabled="busy" />
+                </DraftComparison>
                 <p class="muted-copy">Java 不在浏览器运行。确认交作业后，在版本与反馈中查看正式判题状态。</p>
               </section>
-              <PracticePythonEditor v-else v-model="code" :template="session.template" :disabled="busy" />
+              <PracticePythonEditor v-else :previous="previous" v-model="code" :template="session.template" :disabled="busy" />
               <p v-if="declarationReset" class="muted-copy" role="status">代码已修改，原自测声明和输出已清空，可在提交前重新填写。</p>
               <details @input="declarationReset = false">
                 <summary>附上自测声明与输出（可选）</summary>
@@ -227,7 +271,6 @@ async function copy(): Promise<void> {
               </details>
               <p v-if="formError" role="alert">{{ formError }}</p>
               <div class="practice-actions">
-                <button class="primary-command" type="submit" :disabled="busy || !code.trim() || code.length > 12000">{{ localBusy ? '正在保存…' : assignmentId ? '保存代码，准备交作业' : '保存为新的提交' }}</button>
                 <button class="secondary-command" type="button" :disabled="busy" @click="drafts = {}; resetEditor()">放弃本页草稿</button>
               </div>
             </form>
